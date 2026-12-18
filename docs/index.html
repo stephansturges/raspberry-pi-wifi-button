@@ -67,7 +67,7 @@
         <p class="eyebrow">01 / The trick</p>
         <h2>It’s all in<br>the <em>dip.</em></h2>
         <p>What if every Wi-Fi device could be a button? I tried it on my little internet radio. A hand over the antenna can weaken the signal just enough for the Pi to notice.</p>
-        <p>The filter learns the room as it goes. It looks for a quick drop that settles into a hold. A slow walk past the radio usually looks different.</p>
+        <p>Walking past can cause a dip just as deep. A tiny classifier checks how fast the signal fell, how long it stayed low and how often that’s happened lately.</p>
       </div>
       <div class="experiment" id="experiment" hidden>
         <div class="chart-head"><span class="eyebrow">Simulated Wi-Fi</span><span id="verdict" aria-live="polite">Ready</span></div>
@@ -93,7 +93,7 @@
         <p>The Pi learns its surroundings for about eleven seconds. After a press it waits for both a lift and a five-second pause. A lost connection resets unconfirmed gestures.</p>
       </div>
       <div class="notes">
-        <div><h3>Self-calibrating</h3><p>It keeps up to 24 seconds of recent signal history. The trigger moves with the background noise, even if you move the radio.</p></div>
+        <div><h3>Self-calibrating</h3><p>The Pi learns from up to 24 seconds of signal history. When dips come in bursts, it asks for a clearer hold. As things quiet down, it eases up.</p></div>
         <div><h3>One press per hold</h3><p>Leave your hand there as long as you like. It takes a lift and at least five seconds to arm the next press.</p></div>
         <div><h3>Self-healing</h3><p>Wi-Fi went away? The reader keeps trying. Once Linux reconnects, it can learn the link again without a restart.</p></div>
       </div>

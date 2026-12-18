@@ -8,6 +8,7 @@ a little internet radio. Two dings and the quartet gives way to jazz.
 
 A hand near the antenna can change the strength of the Pi’s Wi-Fi signal.
 This tiny C11 library looks for the sudden, sustained dip of a cover.
+A small logistic classifier helps it reject changes caused by movement.
 The Linux command prints one line, `press`, for each accepted gesture.
 Connect that output to anything you like. No GPIO wiring, extra sensor,
 firmware patch, training recording or phone required.
@@ -52,8 +53,10 @@ hallway, try 0.75×. You can use any factor from 0.5 to 2.
 ./wifi-button --sensitivity 2 wlan0
 ```
 
-This changes how much signal change and speed the filter needs relative
-to the noise it measures. The two-second hold, release check and five-second
+The number adjusts the size and speed of the drop the filter needs relative
+to the noise it measures. It also adjusts how much evidence the classifier
+needs. Above 1× the button can pick out a second, sharper drop while you’re
+walking up to the box. The two-second hold, release check and five-second
 guard stay the same. A floor just above a single signal tick protects against
 rounding noise, so 2× does not guarantee that half a hand will work.
 Try several covers and a few walk-bys before connecting an action.
@@ -85,16 +88,42 @@ to notice roaming. It never writes the identifier to output.
 * The two seconds just before a change supply a closer reference. Once
   that level settles, the filter can accept a small additional dip even
   when someone is standing beside the box.
-* After a two-second hold the filter compares the fit of a sudden step
-  and a short settling movement with that of a gradual fade. The movement
-  can begin before the trigger level is crossed, for example when you
-  approach the box and immediately cover it. The filter also checks
-  how deep and steady the hold is compared with local variation. A release must recover from the
-  measured covered level. A timer alone cannot release a held button.
+* After two seconds, the filter compares a sudden step or a short settling
+  movement with a gradual fade. It checks for slow changes that level off
+  partway through the hold. If an approach started the timer too early,
+  at higher sensitivity it can try one later edge from the same readings.
+  That edge still needs a full two seconds of its own.
+* If the signal keeps dipping and bouncing back, the filter asks for
+  stronger evidence. This effect fades over about 12 seconds. A successful
+  press adds nothing to the activity estimate. To release the button the
+  signal must recover from the measured covered level.
 * There is no absolute trigger level in dBm. The reader retries while
   disconnected. Startup and access point changes start a fresh calibration.
   An interruption cancels an unconfirmed press. A confirmed hold stays
   latched across a sampling gap, so reconnecting alone cannot press again.
+
+### What the model learned
+
+Two dips of the same size can mean different things. A hand may leave the
+signal in a distinct new range. In a busy room the signal might already
+have visited that range several times in the last few seconds.
+
+The [C filter](wifi_button.c) scores five clues at the end of a possible
+press. How far apart are the readings before and near the end of the hold?
+Is the middle unusually weak for this room? How much time has the link
+spent in other rejected dips? Does a step fit better than a fade? Did the
+signal settle or bounce back? The model can veto a candidate. It can’t
+skip the timing, motion or release checks.
+
+I fitted the weights offline using regularized logistic regression on 19
+cover examples from seven sessions and 23 background dips from four more.
+I kept only candidates that looked more like a step than a fade, so the
+model would learn from the mistakes that survive the first check.
+That’s a small experiment on one radio. The weights stay fixed on the Pi.
+The signal level, noise and recent activity adjust as you use it.
+There’s no model download, training step or machine learning runtime.
+Movement can still mimic a hand, especially when it blocks the same path
+to the access point.
 
 ## Benchmark
 
@@ -103,8 +132,8 @@ Zero 2 W Rev 1.0, while it streamed internet radio over Wi-Fi.
 
 | Standalone command | CPU, one core | Private memory | Resident memory¹ | Filter state |
 | --- | ---: | ---: | ---: | ---: |
-| 20 Hz, default | 0.593% | 108 KiB | 1,220 KiB | 2,880 bytes |
-| 40 Hz, optional | 1.149% | 108–112 KiB | 1,216 KiB | 5,536 bytes |
+| 20 Hz, default | 0.594% | 104 KiB | 1,216 KiB | 2,880 bytes |
+| 40 Hz, optional | 1.135% | 108 KiB | 1,212–1,220 KiB | 5,536 bytes |
 
 ¹ Resident memory includes shared pages. Filter state is the size of one
 C object within the process. It fell from 5,976 to 2,880 bytes at 20 Hz
@@ -113,8 +142,8 @@ The 40 Hz build fits in less space than the original 20 Hz filter.
 
 **Method.** 64-bit Linux 6.12.47, GCC 12.2, `-O2`, default 1× sensitivity.
 Each run started a fresh process, waited for `Ready`, then measured 90 s.
-The order was 20, 40, 40, 20 Hz. The four CPU times were 0.5306, 1.0459,
-1.0220 and 0.5366 seconds. No presses occurred in the benchmark processes.
+The order was 20, 40, 40, 20 Hz. The four CPU times were 0.5247, 1.0015,
+1.0416 and 0.5442 seconds. No presses occurred in the benchmark processes.
 The table reports mean CPU time divided by wall time, plus end-of-run
 memory from Linux `smaps_rollup`. It includes the command's Wi-Fi reads.
 The separate radio controller, player, diagnostic reader and action
