@@ -147,6 +147,13 @@ why you can teach it with background movement alone. It uses no downloaded
 weights, Python or ML runtime. The eight coefficients stay fixed between
 training sessions. The short-term signal estimates keep adapting.
 
+During training at 10 Hz or higher, the Pi also checks the same dip one
+sample earlier. If both views look like plausible presses, the original
+gets 75% of the weight and the shifted view gets 25%. They still count
+as one example. This timing augmentation costs nothing while listening.
+It preserved the recorded light covers, though the alternate sampling
+phase below still fooled it.
+
 Training keeps sums of products of the features, so it can extend the fit
 without storing a trace. The profile on the tested Pi is **380 bytes**,
 including those statistics, the fitted weights and a checksum. The file
@@ -158,8 +165,16 @@ probes and changes no Wi-Fi settings.
 
 Measured on a Raspberry Pi Zero 2 W Rev 1.0, 64-bit Linux 6.12.47, GCC
 12.2, `-O2`, while streaming internet radio. Training from 36,001 saved
-readings at 20 Hz took **0.47 seconds** including replay. The final fit
+readings at 20 Hz took **0.32 seconds** including replay. The final fit
 and save took **0.3 ms** for the measured 26 useful dips.
+
+After replacing the per-reading buffer shifts with a ring and using
+integer histogram bins, the AI filter went from **9.47 to 5.62 µs per
+reading** at 2×. These are medians of five timed batches of two passes
+over the same 36,001 readings on the Pi. This measures processing only.
+State grew from 2,976 to 3,072 bytes at 20 Hz and from 5,632 to 5,832 at
+40 Hz. The whole-program measurements below include Wi-Fi reads and
+come from the earlier [5c9b513 build](https://github.com/stephansturges/raspberry-pi-wifi-button/tree/5c9b513).
 
 | Mode | CPU, one core | Private memory | Resident memory |
 | --- | ---: | ---: | ---: |
@@ -170,7 +185,6 @@ and save took **0.3 ms** for the measured 26 useful dips.
 
 Four independent listeners sampled the same link concurrently for 90 s
 each after `Ready`. No presses occurred in the four measurement runs.
-Filter state occupies 2,976 bytes at 20 Hz and 5,632 at 40 Hz.
 The figures include Wi-Fi reads. CPU comes from each
 process’s Linux scheduler time, memory from `smaps_rollup`. Resident memory
 includes shared pages. Small differences between runs are normal. The radio,
@@ -210,7 +224,8 @@ will work in another room.
 With a full 30-minute profile, another sampling phase of an overlapping
 recording still produced a false press. The first live AI version missed
 repeated light covers, which led to the local reference check above.
-Both covers in our final live check changed the station.
+Both covers in our live check before adding timing augmentation changed
+the station.
 
 ## Use the output
 

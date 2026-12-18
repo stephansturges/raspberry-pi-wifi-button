@@ -15,10 +15,10 @@ enum phase { LEARNING, ARMED, PENDING, HELD };
 struct wb_button {
     struct wb_info out;
     enum phase phase;
-    uint16_t hz, n, used, count, head, dips;
+    uint16_t hz, n, used, count, head, dips, pos;
     uint8_t lifted, realigned;
     double time[RAW], delta[2 * WB_HZ + 3];
-    int8_t value[RAW];
+    int8_t value[2 * RAW];
     /* Half-tick medians can shift by quarter ticks after release.
      * Each fall is only ever used as a histogram index. Keep separate
      * arrays so alignment doesn't cost a byte per historical sample. */
@@ -33,6 +33,14 @@ struct wb_button {
 static double min2(double a, double b) { return a < b ? a : b; }
 static double max2(double a, double b) { return a > b ? a : b; }
 static int ai(const wb_button *b) { return b->model.examples || b->training; }
+
+/* Keep timestamps in a ring. Mirror only the one-byte readings, so every
+ * median window stays contiguous without sliding five seconds per read. */
+static double stamp(const wb_button *b, unsigned i)
+{
+    unsigned k = b->pos + i;
+    return b->time[k < RAW ? k : k-RAW];
+}
 
 /* Collect and score the same candidates at every AI setting. Changing
  * the dial moves the decision boundary without changing the inputs the
@@ -87,6 +95,14 @@ static unsigned past(const wb_button *b, unsigned i)
     return (b->head + HISTORY - 1 - i) % HISTORY;
 }
 
+/* Convert quarter-tick history to nearest half-tick bins using integers. */
+static unsigned half_bin(int quarter)
+{
+    if (quarter <= 0) return 0;
+    unsigned index = (unsigned)(quarter+1)/2;
+    return index < STEPS ? index : STEPS-1;
+}
+
 /* Separate the slow room distribution from the immediate pre-edge level.
  * The last hold-length of readings stays out of these statistics, so a
  * hand cannot set its own threshold. Increasing signal followed by a
@@ -97,11 +113,12 @@ static void calibrate(wb_button *b)
     unsigned lag = (unsigned)(WB_HOLD*b->hz);
     unsigned count = b->count - lag;
     for (unsigned i = lag; i < b->count; ++i)
-        ++levels[bin(-.25*b->level4[past(b,i)])];
+        ++levels[half_bin(-b->level4[past(b,i)])];
     double ref = -.25*(rank_bin(levels, (count-1)/2) + rank_bin(levels, count/2));
+    int cap4 = (int)(4*ref) + 2;
     for (unsigned i = lag; i < b->count; ++i) {
         unsigned k = past(b,i);
-        unsigned cap = bin(ref + TICK/2 - .25*b->level4[k]);
+        unsigned cap = half_bin(cap4 - b->level4[k]);
         ++falls[b->fall[k] < cap ? b->fall[k] : cap];
     }
     b->out.reference = ref;
@@ -157,33 +174,7 @@ struct shape {
     double gap, novelty, settling, slip, approach, local;
 };
 
-/* A hands-off session observes the same four-second shapes as inference.
- * Keep only the cross-products needed by ridge regression. At runtime a
- * dot product can veto a candidate but cannot bypass a single hold gate. */
-static int accepts(wb_button *b, const struct shape *s)
-{
-    const double x[WB_TERMS] = {
-        1, max2(-1,min2(2,s->gap)), max2(-1,min2(3,s->novelty)),
-        -min2(2,b->activity), 1-min2(2,b->out.fit),
-        max2(-1,min2(1,s->settling)), -max2(0,min2(2,s->slip)),
-        max2(-1,min2(1,s->approach))
-    };
-    if (b->training) {
-        /* Easy fades would overwhelm the rarer button-like negatives. */
-        if (b->out.fit < 1) {
-            unsigned k = 0;
-            for (unsigned i = 0; i < WB_TERMS; ++i)
-                for (unsigned j = 0; j <= i; ++j)
-                    b->training->gram[k++] += x[i]*x[j];
-        }
-        return 0;
-    }
-    double score = 0;
-    for (unsigned i = 0; i < WB_TERMS; ++i) score += b->model.weight[i]*x[i];
-    return score >= .20 - .25*(b->sensitivity-1);
-}
-
-static double step_fit(const wb_button *b, double *change, int *rebound,
+static double step_fit(const wb_button *b, double start, double *change, int *rebound,
                        int *settled, struct shape *s)
 {
     /* Equal time bins prevent a burst of repeated driver readings from
@@ -191,12 +182,12 @@ static double step_fit(const wb_button *b, double *change, int *rebound,
     double y[2*BINS];
     unsigned j = 0;
     for (int i = 0; i < 2*BINS; ++i) {
-        double lo = b->start + (i-BINS)*(WB_HOLD/BINS) - .5/b->hz;
-        while (j < b->used && b->time[j] < lo) ++j;
+        double lo = start + (i-BINS)*(WB_HOLD/BINS) - .5/b->hz;
+        while (j < b->used && stamp(b,j) < lo) ++j;
         unsigned first = j;
-        while (j < b->used && b->time[j] < lo + WB_HOLD/BINS) ++j;
+        while (j < b->used && stamp(b,j) < lo + WB_HOLD/BINS) ++j;
         if (j == first) return INFINITY;
-        y[i] = raw_quant(b->value + first, j-first, .5);
+        y[i] = raw_quant(b->value + b->pos + first, j-first, .5);
     }
     *change = quant(y,BINS,.5) - quant(y+BINS,BINS,.5);
     /* A tap can start with an overshoot. For a small gesture, the
@@ -275,6 +266,54 @@ static double step_fit(const wb_button *b, double *change, int *rebound,
     return step/drift;
 }
 
+/* A hands-off session observes the same four-second shapes as inference.
+ * Keep only the cross-products needed by ridge regression. At runtime a
+ * dot product can veto a candidate but cannot bypass a single hold gate. */
+static double score_shape(wb_button *b, const struct shape *s, double fit, double weight)
+{
+    const double x[WB_TERMS] = {
+        1, max2(-1,min2(2,s->gap)), max2(-1,min2(3,s->novelty)),
+        -min2(2,b->activity), 1-min2(2,fit),
+        max2(-1,min2(1,s->settling)), -max2(0,min2(2,s->slip)),
+        max2(-1,min2(1,s->approach))
+    };
+    if (b->training) {
+        unsigned k = 0;
+        for (unsigned i = 0; i < WB_TERMS; ++i)
+            for (unsigned j = 0; j <= i; ++j)
+                b->training->gram[k++] += weight*x[i]*x[j];
+        return 0;
+    }
+    double score = 0;
+    for (unsigned i = 0; i < WB_TERMS; ++i) score += b->model.weight[i]*x[i];
+    return score;
+}
+
+static int accepts(wb_button *b, const struct shape *s)
+{
+    if (!b->training)
+        return score_shape(b,s,b->out.fit,0) >= .20 - .25*(b->sensitivity-1);
+
+    /* A second view one sample earlier jitters the bin boundaries without
+     * inventing readings. Only augment hard negatives. Split their weight
+     * 3:1 in favour of real timing. Each dip still counts exactly once. */
+    if (b->out.fit < 1) {
+        double weight = 1;
+        if (b->hz >= 10) {
+            struct shape shifted = {0};
+            double change;
+            int rebound = 0, settled = 0;
+            double fit = step_fit(b,b->start-1./b->hz,&change,&rebound,&settled,&shifted);
+            if (fit < 1) {
+                weight = .75;
+                score_shape(b,&shifted,fit,1-weight);
+            }
+        }
+        score_shape(b,s,b->out.fit,weight);
+    }
+    return 0;
+}
+
 void wb_reset(wb_button *b)
 {
     unsigned hz = b->hz;
@@ -344,7 +383,7 @@ static enum wb_event release(wb_button *b, double prior)
 {
     struct wb_info *o = &b->out;
     unsigned m = 2*b->n;
-    const int8_t *recent = b->value + b->used - m;
+    const int8_t *recent = b->value + b->pos + b->used - m;
     if (o->speed >= o->min_speed) {
         b->lifted = 0;
         return WB_NONE;
@@ -371,13 +410,13 @@ static enum wb_event release(wb_button *b, double prior)
         return WB_NONE;
     }
     if (recovered < b->covered + gain) {
-        if (b->used < 2*m || b->time[b->used-2*m] < b->guard) return WB_NONE;
+        if (b->used < 2*m || stamp(b,b->used-2*m) < b->guard) return WB_NONE;
         if (low - raw_quant(recent-m,m,.75) < max2(gain,o->margin) &&
             (!b->lifted || raw_quant(recent-m,2*m,.9)-raw_quant(recent-m,2*m,.1) > b->noise)) return WB_NONE;
     }
     unsigned levels[STEPS] = {0};
     for (unsigned i = 0; i < b->count; ++i)
-        ++levels[bin(-.25*b->level4[past(b,i)])];
+        ++levels[half_bin(-b->level4[past(b,i)])];
     double old = -.25*(rank_bin(levels,(b->count-1)/2) + rank_bin(levels,b->count/2));
     double shift = min2(0, raw_quant(recent,m,.5) + b->noise - old);
     for (unsigned i = 0; i < b->count; ++i) {
@@ -412,10 +451,10 @@ static int second_edge(wb_button *b)
     if (!pick) return 0;
     double base = b->delta[pick-n], ref = o->reference - base;
     unsigned first = b->used - b->dips + pick - n + 1;
-    while (first < b->used && ref - b->value[first] < o->margin) ++first;
+    while (first < b->used && ref - b->value[b->pos+first] < o->margin) ++first;
     if (first == b->used) return 0;
 
-    b->start = b->time[first];
+    b->start = stamp(b,first);
     o->reference = ref;
     o->peak_speed = (b->delta[pick]-base)/EDGE;
     b->dips -= pick;
@@ -465,7 +504,7 @@ static enum wb_event pending(wb_button *b)
     double delta = 0;
     int rebound = 0, settled = 0;
     struct shape shape = {0};
-    o->fit = step_fit(b, &delta, &rebound, &settled, &shape);
+    o->fit = step_fit(b, b->start, &delta, &rebound, &settled, &shape);
     /* A first press and its lift can depress the historical low for
      * one history window. Only for a repeat after release, let a clean
      * landing use the two-second local low as a second reference. */
@@ -482,9 +521,9 @@ static enum wb_event pending(wb_button *b)
      * reference. Reject the end of a bright excursion back to the same
      * band and transient spikes with little support in the hold. */
     unsigned old = 0;
-    while (old < b->used && b->time[old] < b->start-WB_HOLD-.5/b->hz) ++old;
+    while (old < b->used && stamp(b,old) < b->start-WB_HOLD-.5/b->hz) ++old;
     if (old >= 2*n && delta <= 3*b->noise) {
-        double base = raw_quant(b->value+old-2*n, 2*n, .5);
+        double base = raw_quant(b->value+b->pos+old-2*n, 2*n, .5);
         double after = o->reference - o->depth;
         if (after >= base - b->noise && after + delta >= base + b->noise + TICK/2)
             shallow = 1;
@@ -541,17 +580,18 @@ enum wb_event wb_feed(wb_button *b, double now, int dbm)
     b->last = now;
     if (b->used == 5*b->hz) {
         --b->used;
-        memmove(b->time,b->time+1,b->used*sizeof(double));
-        memmove(b->value,b->value+1,b->used*sizeof b->value[0]);
+        if (++b->pos == RAW) b->pos = 0;
     }
-    b->time[b->used] = now;
-    b->value[b->used++] = (int8_t)dbm;
+    unsigned k = b->pos + b->used++;
+    if (k >= RAW) k -= RAW;
+    b->time[k] = now;
+    b->value[k] = b->value[k+RAW] = (int8_t)dbm;
     if (b->used < 2*n) return WB_NONE;
-    const int8_t *end = b->value + b->used;
-    const double *t = b->time + b->used;
+    const int8_t *end = b->value + b->pos + b->used;
     o->level = raw_quant(end-n,n,.5);
     double before = raw_quant(end-2*n,n,.5);
-    double dt = ((now-t[-1-(int)n]) + (t[-(int)n]-t[-2*(int)n]))*.5;
+    double dt = ((now-stamp(b,b->used-n-1)) +
+                 (stamp(b,b->used-n)-stamp(b,b->used-2*n)))*.5;
     o->speed = (before-o->level)/dt;
     if (b->phase == HELD) return release(b,before);
     if (b->phase == PENDING) return pending(b);
@@ -577,18 +617,18 @@ enum wb_event wb_feed(wb_button *b, double now, int dbm)
         if (stable && fabs(anchor-o->reference) > 2*b->noise/gain(b)) extra = 0;
         if (extra > 0) {
             unsigned len = b->used-n;
-            if (raw_quant(b->value,len,.9)-raw_quant(b->value,len,.1) <= b->noise) extra = 0;
+            if (raw_quant(b->value+b->pos,len,.9)-raw_quant(b->value+b->pos,len,.1) <= b->noise) extra = 0;
         }
         if (o->speed >= o->min_speed+extra && ref-o->level >= o->margin) {
             unsigned i = b->used-n;
-            while (i < b->used && ref-b->value[i] < o->margin) ++i;
-            if (i < b->used && b->time[i] >= b->guard) {
+            while (i < b->used && ref-b->value[b->pos+i] < o->margin) ++i;
+            if (i < b->used && stamp(b,i) >= b->guard) {
                 o->min_speed += extra;
                 o->reference = max2(ref,min2(o->reference+b->noise,min2(local,before)));
                 b->bias = stable ? max2(0,min2(TICK,anchor-o->reference)) : 0;
                 o->fit = NAN;
                 o->peak_speed = o->speed;
-                b->start = b->time[i];
+                b->start = stamp(b,i);
                 b->delta[0] = o->reference-o->level;
                 b->dips = 1;
                 b->realigned = 0;
