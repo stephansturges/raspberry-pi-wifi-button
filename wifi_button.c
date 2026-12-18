@@ -20,7 +20,7 @@ struct wb_button {
     /* Historical median and downward speed in dB per edge window. */
     struct { float level, fall; } room[HISTORY];
     double last, refresh, guard, start, noise, last_short, short_depth, bias;
-    double sensitivity, covered;
+    double sensitivity, covered, weak;
 };
 
 static double min2(double a, double b) { return a < b ? a : b; }
@@ -76,6 +76,7 @@ static void calibrate(wb_button *b)
         ++falls[bin(min2(b->room[k].fall, ref + TICK/2 - b->room[k].level))];
     }
     b->out.reference = ref;
+    b->weak = -.5*rank_bin(levels, (unsigned)(.90*(count-1)+.5));
     b->noise = max2(TICK, rank_bin(falls, (unsigned)(.90*(count-1)+.5))*.5);
     double fast = rank_bin(falls, (unsigned)(.98*(count-1)+.5))*.5;
     /* Gain scales the relative amplitude and slope thresholds. Stay above
@@ -106,7 +107,7 @@ static double residual(const double *y, int onset, int width)
     return max2(0, yy - xy*xy/xx);
 }
 
-static double step_fit(const wb_button *b, double *change)
+static double step_fit(const wb_button *b, double *change, int *rebound, int *settled)
 {
     /* Equal time bins prevent a burst of repeated driver readings from
      * dominating the fit. Use the same two seconds on each side. */
@@ -121,7 +122,17 @@ static double step_fit(const wb_button *b, double *change)
         y[i] = quant(b->value + first, j-first, .5);
     }
     *change = quant(y,BINS,.5) - quant(y+BINS,BINS,.5);
+    /* A tap can start with an overshoot. For a small gesture, the
+     * second half still needs to stay outside the usual pre-touch band.
+     * A rebound into that band is common when nothing touches the box. */
+    double early = quant(y+BINS,BINS/2,.5);
+    double late = quant(y+3*BINS/2,BINS/2,.5);
+    double gap = quant(y,BINS,.25) - quant(y+3*BINS/2,BINS/2,.75);
+    *rebound = late-early >= TICK && gap <= b->noise;
     if (quant(y+BINS,BINS,.75) >= quant(y,BINS,.25)) return INFINITY;
+    const double *tail = y + 3*BINS/2;
+    int plateau = gap > b->noise && early > late &&
+                  quant(tail,BINS/2,.9)-quant(tail,BINS/2,.1) <= b->noise;
     double lo = quant(y,2*BINS,.15), hi = quant(y,2*BINS,.85);
     for (int i = 0; i < 2*BINS; ++i) y[i] = min2(hi,max2(lo,y[i]));
     double drift = min2(residual(y,0,0),residual(y,BINS-2,0));
@@ -129,6 +140,24 @@ static double step_fit(const wb_button *b, double *change)
     double step = INFINITY;
     for (int i = BINS-2; i <= BINS+1; ++i)
         step = min2(step, residual(y,i,1));
+    /* A hand takes time to settle on the lid. Compare a short ramp
+     * ending in a steady second against a fade through the entire hold.
+     * Require a clear gap and a flat tail for this additional shape. */
+    if (plateau) {
+        /* Winsorize the pre-edge alone for this fit. A previous lift
+         * at the start of the window can otherwise mimic a second fade. */
+        double cap = quant(y,BINS,.10);
+        for (int i = 0; i < BINS; ++i) y[i] = max2(y[i],cap);
+        double ramp = INFINITY;
+        for (int w = 2; w <= BINS/2; ++w)
+            for (int j = BINS-2; j <= BINS; ++j)
+                ramp = min2(ramp,residual(y,j,w));
+        double fade = min2(residual(y,0,0),residual(y,BINS-2,0));
+        if (ramp < fade/2) {
+            *settled = 1;
+            return min2(ramp/fade,step/drift);
+        }
+    }
     return step/drift;
 }
 
@@ -248,7 +277,13 @@ static enum wb_event pending(wb_button *b)
     if (b->start-b->last_short < 2*WB_HOLD &&
         o->depth <= min2(b->short_depth,(b->noise+TICK)/b->sensitivity)) shallow = 1;
     double delta = 0;
-    o->fit = step_fit(b, &delta);
+    int rebound = 0, settled = 0;
+    o->fit = step_fit(b, &delta, &rebound, &settled);
+    /* The smallest apparent steps are often the link returning to a
+     * level it already occupied. Only accept these if they leave the
+     * recent 90% band or are cleaner than ordinary room fluctuations. */
+    if (rebound || (o->depth <= b->noise + TICK && o->fit > .25 &&
+                    o->reference-o->depth >= b->weak)) shallow = 1;
     /* Compare a small change with the 800 ms preceding the local
      * reference. Reject the end of a bright excursion back to the same
      * band and transient spikes with little support in the hold. */
@@ -269,8 +304,8 @@ static enum wb_event pending(wb_button *b)
     double limit = .8 * min2(1, o->peak_speed / (flat ? 1.5*o->min_speed : 2*drift_speed));
     if (flat && fabs(first - last) <= TICK/2 && delta >= 2*b->noise)
         limit = max2(limit, 2./3.);
-    if (delta <= b->noise + TICK && last-first >= b->noise) shallow = 1;
-    if (shallow || o->peak_speed*EDGE < o->depth/2 || o->fit > limit) {
+    if (!settled && delta <= b->noise + TICK && last-first >= b->noise) shallow = 1;
+    if (shallow || o->peak_speed*EDGE < o->depth/(settled ? 3.5 : 2) || o->fit > limit) {
         b->phase = ARMED;
         b->guard = b->last + 2*EDGE;
         return shallow ? WB_SHALLOW : WB_FADE;
