@@ -358,3 +358,17 @@ footer .link { font-size:16px; border-bottom:0 }
   .field-link { font-size:14px }
 }
 @media (forced-colors:active),print { .readout span { -webkit-text-fill-color:currentColor; background:none } }
+
+/* Detector work and the whole listener have different measurement scopes. */
+.timings { display:flex; flex-wrap:wrap; justify-content:space-between; gap:15px; padding:22px 0; margin:25px 0 18px; border-block:1px solid var(--rule) }
+.timings dt { font:500 clamp(12px,1vw,14px)/1.4 var(--mono); color:var(--muted) }
+.timings dd { margin:5px 0 0; font-size:clamp(23px,2.4vw,36px); font-weight:710; letter-spacing:-.04em; line-height:1.15 }
+.numbers summary { cursor:pointer; font-size:17px; font-weight:650; width:fit-content }
+.numbers summary:hover { color:var(--hot) }
+.numbers details p { margin-top:1em; font-size:clamp(16px,1.25vw,19px); max-width:34em; line-height:1.5 }
+.numbers .link { margin-top:24px }
+@media (max-width:400px) {
+  .timings { gap:8px }
+  .timings dt { font-size:11px }
+  .timings dd { font-size:21px }
+}

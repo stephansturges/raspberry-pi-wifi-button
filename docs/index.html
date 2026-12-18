@@ -19,7 +19,7 @@
   <link rel="icon" href="assets/button.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/inter-tight-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/inter-tight-italic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=ai2">
+  <link rel="stylesheet" href="style.css?v=pi4">
   <script defer src="app.js?v=ai3"></script>
 </head>
 <body id="top">
@@ -39,7 +39,7 @@
       <div class="intro">
         <p class="eyebrow"><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Raspberry Pi · On-device AI</p>
         <h1 id="headline">Your Wi-Fi<br>is a <em>button.</em></h1>
-        <p class="lead">Cover your Pi for two seconds. <i>Ding, ding.</i> New station. A tiny AI learns to ignore people walking past.</p>
+        <p class="lead">Cover your Pi for two seconds. <i>Ding, ding.</i> New station. A tiny AI weighs seven Wi-Fi clues to ignore people walking past.</p>
         <div class="actions">
           <a class="primary" href="#ai">Train the AI <svg class="icon"><use href="#down"/></svg></a>
           <button id="play" class="listen" type="button" hidden><span class="play-icon"><svg class="icon"><use href="#sound"/></svg></span><span id="play-text">Play demo</span></button>
@@ -91,6 +91,11 @@
             <p>We trained on the first 10 minutes of a half-hour recording. That gave us eight useful dips. We kept that profile and started both modes fresh at 20 readings per second for each replay. The first row uses the remaining 20 minutes.</p>
             <p>For the timing check, we trained on the full half hour. We took every other reading from a second, overlapping recording. Starting on odd readings gave one false press. Starting on even readings gave zero. We used the full profile for the two live covers.</p>
           </details>
+          <details>
+            <summary>Did extra training examples help?</summary>
+            <p>We tried timing augmentation. We showed the model each eligible dip again, starting one reading earlier. The original got three quarters of the weight.</p>
+            <p>We saw no accuracy gain. Both models caught the two confirmed light covers on replay. Both still let the same false press through. In that case, changing just one reading by 1 dB flipped the final decision.</p>
+          </details>
         </div>
       </div>
     </section>
@@ -136,8 +141,8 @@
           <p class="eyebrow">02 / On-device AI</p>
           <h2>Teach it<br>your <em>room.</em></h2>
           <p>Walk around. Open a door. Leave the Pi untouched. It learns what everyday movement looks like in your Wi-Fi signal.</p>
-          <p>How fast did the signal drop? Did it stay low? A tiny linear model weighs seven clues from four seconds of Wi-Fi. It learns from your room and built-in examples of hand covers. If the score looks like background movement, it blocks the press.</p>
-          <p>Training runs in C on the Pi. The whole profile fits in <strong>380&nbsp;bytes</strong>.</p>
+          <p>A tiny <strong>linear classifier</strong> weighs seven clues from four seconds of Wi-Fi, like how fast the signal fell and how steady it stayed. It combines them into one score to decide when to ignore a dip.</p>
+          <p>Your Pi learns the weights from room activity and built-in examples of hand covers. It trains locally in C. The profile fits in <strong>380&nbsp;bytes</strong>.</p>
           <a class="link" id="ai-install" href="#install">Set up AI on my Pi <svg class="icon"><use href="#down"/></svg></a>
         </div>
         <div class="lab-box">
@@ -161,12 +166,23 @@
     <section id="benchmark" class="frame stats">
       <div>
         <p class="eyebrow">03 / On the Pi Zero 2 W</p>
-        <h2>How little<br>can it <em>use?</em></h2>
+        <h2>How much<br><em>CPU?</em></h2>
       </div>
       <div class="numbers">
-        <div class="big"><strong id="cpu">0.57%</strong><span>of one CPU core<br>AI mode · 20 Hz</span></div>
-        <p id="cost">We measured the whole command, Wi-Fi reads included, while the Pi streamed radio. Training from 36,001 saved readings took under half a second.</p>
-        <a class="link" href="https://github.com/stephansturges/raspberry-pi-wifi-button#benchmark">See the 20 and 40 Hz measurements <svg class="icon"><use href="#arrow"/></svg></a>
+        <div class="big"><strong id="cpu">0.55%</strong><span>of one CPU core<br>Local AI · 20 Hz</span></div>
+        <p id="cost">We measured the full listener in our optimized build, Wi-Fi reads included, while the Pi streamed radio. We didn’t measure power in watts.</p>
+        <dl class="timings">
+          <div><dt>Per reading</dt><dd>5.62 µs</dd></div>
+          <div><dt>Training</dt><dd>0.32 s</dd></div>
+          <div><dt>Filter state</dt><dd>3 KiB</dd></div>
+        </dl>
+        <details>
+          <summary>What changed?</summary>
+          <p>We stopped copying five seconds of readings each time a new one arrived. With that change and faster calculations, the filter used <strong>41% less CPU time per reading</strong>, down from 9.47 to 5.62 µs.</p>
+          <p>We ran both versions side by side for 90 seconds at 2× sensitivity with the same AI profile. Including Wi-Fi reads, the original used 0.586% of one core and the optimized build used 0.547%. That’s one run on one Pi.</p>
+          <p>We timed the filter alone by replaying 36,001 readings in memory. Training took 0.32 seconds to process the same half hour of saved data and fit a model from 26 useful dips.</p>
+        </details>
+        <a class="link" href="https://github.com/stephansturges/raspberry-pi-wifi-button#benchmark">Run the benchmark <svg class="icon"><use href="#arrow"/></svg></a>
       </div>
     </section>
     <div class="dark" id="install">

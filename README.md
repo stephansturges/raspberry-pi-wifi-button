@@ -173,8 +173,15 @@ integer histogram bins, the AI filter went from **9.47 to 5.62 µs per
 reading** at 2×. These are medians of five timed batches of two passes
 over the same 36,001 readings on the Pi. This measures processing only.
 State grew from 2,976 to 3,072 bytes at 20 Hz and from 5,632 to 5,832 at
-40 Hz. The whole-program measurements below include Wi-Fi reads and
-come from the earlier [5c9b513 build](https://github.com/stephansturges/raspberry-pi-wifi-button/tree/5c9b513).
+40 Hz.
+
+In a side-by-side 90-second measurement on the same streaming Pi at
+20 Hz and 2×, both listeners used the same AI profile. Including Wi-Fi
+reads, the earlier command used **0.586%** of one core and this build
+used **0.547%** (128 KiB private, 1,432 KiB resident). Neither fired.
+This one run measures CPU use. We did not measure power in watts.
+
+The original comparison across modes and rates below comes from the earlier [5c9b513 build](https://github.com/stephansturges/raspberry-pi-wifi-button/tree/5c9b513).
 
 | Mode | CPU, one core | Private memory | Resident memory |
 | --- | ---: | ---: | ---: |
