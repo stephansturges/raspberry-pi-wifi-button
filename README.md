@@ -170,22 +170,30 @@ network identifiers stay out of the profile.
 ## Benchmark
 
 Measured on a Raspberry Pi Zero 2 W Rev 1.0, 64-bit Linux 6.12.47, GCC
-12.2, `-O2`, while streaming internet radio. Training from 36,001 saved
-readings at 20 Hz took **0.34 seconds** including replay. The final fit
-and save took **0.3 ms** for 26 real dips and 261 mixed covers.
+12.2, `-O2`, while streaming internet radio. The **whole listener** used
+**0.568% of one core** at 20 Hz and AI 2×. That includes asking the Wi-Fi
+driver for the signal. We didn't measure electrical power in watts.
 
-After replacing the per-reading buffer shifts with a ring and using
-integer histogram bins, the AI filter went from **9.47 to 5.66 µs per
-reading** at 2×. These are medians of five timed batches of two passes
-over the same 36,001 readings on the Pi. This measures processing only.
-State grew from 2,976 to 3,072 bytes at 20 Hz and from 5,632 to 5,832 at
-40 Hz.
+| Same Pi, same profile | [Earlier release](https://github.com/stephansturges/raspberry-pi-wifi-button/tree/4547f28) | Current |
+| --- | ---: | ---: |
+| Filter only, per reading | 5.65 µs | **3.36 µs** |
+| Filter state, 20 Hz | 3,072 B | **2,784 B** |
+| Filter state, 40 Hz | 5,832 B | **5,272 B** |
+| Train on 36,001 saved readings | 0.35 s | **0.19 s** |
+| Listener CPU, one core | 0.577% | 0.568% |
+| Private / resident memory | 132 / 1,436 KiB | 136 / 1,440 KiB |
 
-The current AI listener at 20 Hz and 2× used **0.517% of one core**,
-136 KiB private and 1,440 KiB resident over 45 seconds after readiness.
-This includes the Wi-Fi reads. The earlier optimization alone measured
-0.547% alongside 0.586% for the original listener in a separate 90-second
-comparison. Expect variation between runs.
+The filter reuses one histogram, stores half-tick medians in bytes and
+remembers the previous window's median. It used **41% less processing time**
+on an in-memory replay. We timed five batches of two passes over the same
+half hour of readings and took the median. Separately, we timed three
+training replays including text parsing, fitting and saving. The 26 room
+dips and 261 mixed covers produced a byte-identical profile on both builds.
+
+The two command-line listeners then sampled the same live link concurrently
+for 90 seconds after readiness. Neither fired. The small differences in
+whole-process CPU and memory are within ordinary run-to-run variation.
+Reading the radio accounts for most of the work.
 
 The original comparison across modes and rates below comes from the earlier [5c9b513 build](https://github.com/stephansturges/raspberry-pi-wifi-button/tree/5c9b513).
 
@@ -240,6 +248,70 @@ this version ignored it at both alignments and detected both confirmed
 light covers on replay. A stress test with 72 noisy variations of those
 two covers went from 51 to 54 detections. Those are synthetic variations
 of two events. The changes include both training and filter rules.
+
+## Compare two trainers
+
+**Can we learn more by simulating a moving hand?** The optional
+[offline experiment](motion_check.c) trains two ridge classifiers on one
+hands-off file. The standard trainer uses its two simple shapes. The
+alternative adds [a moving shadow](wifi_motion.h) to the raw readings
+before computing medians. A smooth curve controls the landing, settling
+and lift. We mix the shadow with the signal in power units, then round
+back to whole dBm. This is a toy model of movement over the antenna.
+
+Use two separate hands-off recordings from the same setup, both at 20 Hz.
+The first needs enough movement to train at your chosen sensitivity.
+Reserve the second for evaluation. Supply one timestamp in seconds and
+one negative integer dBm value per line, separated by whitespace. Use
+continuous recordings without link gaps, with at least 45 seconds for
+evaluation. On Linux you can collect them with the optional recorder.
+It writes only elapsed seconds and dBm to standard output. Leave the case
+uncovered during both runs, walk around and vary the activity. Keep the
+recordings private. The repository ignores `.rssi` files.
+
+```sh
+make record-room
+umask 077
+./record-room 600 wlan0 > train.rssi
+./record-room 300 wlan0 > check.rssi
+```
+
+With those files, run the comparison on Linux or macOS with a C11 compiler.
+If training needs more examples, record a longer training clip with
+more movement or use a lower sensitivity.
+
+```sh
+make motion-check
+./motion-check train.rssi check.rssi 98721 2
+```
+
+The last two arguments are an optional seed and sensitivity. The tool
+saves no profile, takes no actions and needs no access to a radio. It
+runs the check file once untouched, then five times with different
+simulated covers. Both models see identical readings on each pass.
+
+A detection counts once per completed cover from 1.9 seconds after
+descent starts until 0.25 seconds after lift starts. Earlier triggers
+during descent or hold count as early. Other unwanted triggers count as
+extra. The simulation allows 1.15 seconds for playback startup before
+the five-second guard. In training the model sees the landing and hold.
+The full replay also tests lift and rearming.
+
+| Check signal | Seed | Standard | Motion |
+| --- | ---: | ---: | ---: |
+| Busy room, 20 min | 98721 | 248/418 | 249/418 |
+| Later, 15 min | 21560 | 119/310 | 119/310 |
+| Quiet room, 8 min | 14779 | 82/163 | 82/163 |
+| **Total** | | **449/891** | **450/891** |
+
+Both used the first ten minutes of the busy-room recording for training.
+Both made **zero** presses on the three untouched clips. Each also
+triggered 17 times too early and 5 extra times on the simulated passes.
+An earlier draw sequence favored the standard trainer by four. On a
+fresh quiet clip the two tied at 81/159. The backgrounds repeat, and
+generated covers can't establish real touch accuracy. We kept the
+standard trainer. The experiment is excluded from the live listener.
+[Try a new hand in your browser](https://stephansturges.github.io/raspberry-pi-wifi-button/#experiment).
 
 ## Use the output
 
@@ -302,7 +374,7 @@ with a button at `WB_HZ`, `wb_radio_open`, `wb_wait` and `wb_radio_close`.
 ## Website
 
 [GitHub Pages](docs) runs the C filter and trainer on simulated signals.
-The interactive lab trains a fresh model inside the browser. The hand
+The chart draws simulated hands from the C generator. The interactive lab trains a fresh standard model inside the browser. The hand
 animation and double chime are local too. Use `make demo` with Zig 0.14.1
 to rebuild the WebAssembly asset, then serve `docs` over HTTP.
 

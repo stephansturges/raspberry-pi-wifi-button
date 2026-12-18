@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "wifi_linux.h"
 #include "wifi_model.h"
+#include "wifi_replay.h"
 
 #include <errno.h>
 #include <getopt.h>
@@ -51,22 +52,15 @@ static double now(void);
 
 static int replay(wb_button *b, int training)
 {
-    char line[128];
     double t;
-    int dbm;
+    int dbm, rc;
     uint64_t n = 0;
     struct stat input;
     int regular = training && !fstat(STDIN_FILENO, &input) && S_ISREG(input.st_mode);
     double start = now(), report = start;
-    while (fgets(line, sizeof line, stdin)) {
-        char extra;
+    while ((rc = wb_read_sample(stdin,&t,&dbm)) > 0) {
         ++n;
-        if (sscanf(line, "%lf %d %c", &t, &dbm, &extra) != 2 || !isfinite(t) ||
-            dbm < -127 || dbm > 0) {
-            fprintf(stderr, "Expected monotonic seconds and dBm at line %" PRIu64 "\n", n);
-            return -1;
-        }
-        enum wb_event e = wb_feed(b, t, dbm);
+        enum wb_event e = wb_feed(b,t,dbm);
         if (!training && emit(e)) return -1;
         if (training && n % 4096 == 0 && now() >= report) {
             double elapsed = now()-start;
@@ -80,7 +74,9 @@ static int replay(wb_button *b, int training)
             report = now() + 2;
         }
     }
-    return ferror(stdin) ? -1 : 0;
+    if (rc < 0)
+        fprintf(stderr, "Expected seconds and dBm at line %" PRIu64 "\n", n+1);
+    return rc;
 }
 
 static double now(void)

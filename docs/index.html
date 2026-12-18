@@ -19,8 +19,8 @@
   <link rel="icon" href="assets/button.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/inter-tight-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/inter-tight-italic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=pi4">
-  <script defer src="app.js?v=mix1"></script>
+  <link rel="stylesheet" href="style.css?v=hand2">
+  <script defer src="app.js?v=hand2"></script>
 </head>
 <body id="top">
   <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -92,6 +92,12 @@
             <p>For the timing check, we trained on the full half hour. We took every other reading from a second, overlapping recording. One sampling alignment fooled the previous version. The current filter rejected that false press on both alignments.</p>
           </details>
           <details>
+            <summary>Can a simulated hand teach the Pi?</summary>
+            <p>We gave both trainers the same room recording. One used two simple cover shapes. The other varied how a hand lands, settles and lifts.</p>
+            <p>On 891 simulated covers over the same three recordings, the standard trainer caught 449 and the motion model caught 450. Both stayed quiet on the untouched signals. The difference was too small to change the default.</p>
+            <p><a class="under" href="#experiment">Try a new hand</a> or <a class="under" href="https://github.com/stephansturges/raspberry-pi-wifi-button#compare-two-trainers">run the comparison</a>.</p>
+          </details>
+          <details>
             <summary>Did extra training examples help?</summary>
             <p>Shifting the timing alone didn’t help. We then combined motion correction, mixed cover examples and more careful checks for a returning signal.</p>
             <p>On 72 noisy variations of two real light covers, the combined changes caught 54, up from 51. These were synthetic stress tests. We can’t give mixing alone the credit.</p>
@@ -114,6 +120,7 @@
           <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.35" fill="#d2cfc8"/></pattern>
           <rect y="11" width="520" height="209" fill="url(#grid)"/>
           <path id="ref" d="M3 60H517"/>
+          <path id="room-line"/>
           <path id="trace"/>
           <g id="mark" visibility="hidden"><path d="M0 17V211"/><circle r="7"/></g>
         </svg>
@@ -122,8 +129,12 @@
           <button type="button" data-case="walk" aria-pressed="false">Walk past</button>
           <button type="button" data-case="offline" aria-pressed="false">Reconnect</button>
         </div>
-        <p id="caption">The signal drops and stays low. After two seconds, the filter prints <code>press</code>.</p>
-        <p class="fineprint">The Classic C filter runs here on simulated readings. Your Wi-Fi stays private.</p>
+        <div class="try-motion" id="motion">
+          <button type="button" id="another"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M21 5v6h-6M3 19v-6h6M5 8a8 8 0 0 1 15 1l1 2M19 16a8 8 0 0 1-15-1l-1-2"/></svg>New hand</button>
+          <span id="duration"></span>
+        </div>
+        <p id="caption" aria-live="polite">The signal drops and stays low. After two seconds, the filter prints <code>press</code>.</p>
+        <p class="fineprint">Classic runs in your browser on simulated readings. Your Wi-Fi stays private.</p>
       </div>
       <div id="plain">
         <h3>One cover, one press.</h3>
@@ -169,18 +180,18 @@
         <h2>How much<br><em>CPU?</em></h2>
       </div>
       <div class="numbers">
-        <div class="big"><strong id="cpu">0.52%</strong><span>of one CPU core<br>Local AI · 20 Hz</span></div>
-        <p id="cost">We measured the full listener for 45 seconds, Wi-Fi reads included, while the Pi streamed radio. We didn’t measure power in watts.</p>
+        <div class="big"><strong id="cpu">0.57%</strong><span>of one CPU core<br>Local AI · 20 Hz</span></div>
+        <p id="cost">We measured the full listener for 90 seconds, Wi-Fi reads included, while the Pi streamed radio. We didn’t measure power in watts.</p>
         <dl class="timings">
-          <div><dt>Per reading</dt><dd>5.66 µs</dd></div>
-          <div><dt>Training</dt><dd>0.34 s</dd></div>
-          <div><dt>Filter state</dt><dd>3 KiB</dd></div>
+          <div><dt>Per reading</dt><dd>3.36 µs</dd></div>
+          <div><dt>Training</dt><dd>0.19 s</dd></div>
+          <div><dt>Filter state</dt><dd>2,784 B</dd></div>
         </dl>
         <details>
           <summary>What changed?</summary>
-          <p>We stopped copying five seconds of readings each time a new one arrived. With that change and faster calculations, the filter used <strong>40% less CPU time per reading</strong>, down from 9.47 to 5.66 µs.</p>
-          <p>The latest listener used 0.517% of one core at 2× sensitivity and 136 KiB of private memory. This is one run on one Pi.</p>
-          <p>We timed the filter alone by replaying 36,001 readings in memory. Training took 0.34 seconds to process the same half hour of saved data and learn from 26 useful dips and 261 mixed covers.</p>
+          <p>We reuse the last window’s median and count signal levels in a smaller buffer. The filter went from 5.65 to 3.36 µs per reading, about <strong>41% less processing time</strong>.</p>
+          <p>Reading the radio still takes most of the time. Side by side, the two listeners used 0.577% and 0.568% of one core. That’s a tiny difference. The new one used 136 KiB of private memory.</p>
+          <p>Training on half an hour of saved data went from 0.35 to 0.19 seconds. Both versions learned the same 380-byte profile from 36,001 readings.</p>
         </details>
         <a class="link" href="https://github.com/stephansturges/raspberry-pi-wifi-button#benchmark">Run the benchmark <svg class="icon"><use href="#arrow"/></svg></a>
       </div>

@@ -172,12 +172,17 @@ copy.addEventListener('click',async () => {
 
 // A real instance of wifi_button.c, fed a simulated Wi-Fi link. Keep this
 // example at the command's default 1x. The slider changes the install command.
+let handSeed = 9;
 function plot(wb,mode) {
   const hz = 20;
   const button = wb.wb_create(hz);
   if (!button) throw Error('Could not allocate a button');
   const end = mode === 'offline' ? 17 : 7;
-  const trace = [];
+  const trace = [], room = [];
+  const cover = mode === 'cover';
+  const land = cover ? wb.demo_hand(handSeed) : 0;
+  $('motion').hidden = !cover;
+  if (cover) $('duration').textContent = Math.round(land*1000)+' ms landing · '+wb.demo_hold().toFixed(1)+' s hold';
   let press = -1;
   let ready = -1;
   try {
@@ -186,10 +191,10 @@ function plot(wb,mode) {
       const t = i/hz;
       const ripple = Math.sin(i*.27)*.49 + Math.sin(i*.72)*.32;
       let strength = -50 + ripple;
-      if (mode === 'cover' && t>=1.8 && t<4.6) strength -= 6;
+      if (i>=0 && cover) room.push(Math.round(strength));
       if (mode === 'walk') strength -= 6*Math.max(0, 1-Math.abs(t-3.5)/3);
       if (mode === 'offline' && t>=2.5) strength = t<4 ? 0 : strength-4;
-      const value = Math.round(strength);
+      const value = cover ? wb.demo_sample(t-1.8,Math.round(strength)) : Math.round(strength);
       const event = wb.wb_feed(button,t+24,value);
       if (event === 6) press = t;
       if (event === 1) ready = t;
@@ -197,7 +202,9 @@ function plot(wb,mode) {
     }
   } finally { wb.wb_destroy(button); }
   const x = t => Math.round(3+514*t/end);
-  const y = db => 60 + (-50 - db)*19;
+  const scale = Math.min(19,148/Math.max(1,-50-Math.min(...trace)));
+  const y = db => 60 + (-50 - db)*scale;
+  $('room-line').setAttribute('d',room.map((v,i)=>(i?'L':'M')+x(i/hz)+','+y(v)).join(''));
   const path = trace.map((v,i)=>v ? (trace[i-1]?'L':'M') + x(i/hz)+','+y(v) : '').join('');
   $('trace').setAttribute('d',path);
   const when = press >= 0 ? press : ready;
@@ -215,8 +222,9 @@ function plot(wb,mode) {
   $('verdict').textContent = status;
   $('verdict').classList.toggle('fired',press>=0);
   const explain = {
-    cover:'The signal drops and holds. Two seconds later, the button fires at the black dot.',
-    walk:'Just as deep, but more gradual. The signal drifts down and back up without a press.',
+    cover:press>=0 ? 'The hand pulls the pink line below the grey room signal. The black dot marks a press after '+(press-1.8).toFixed(1)+' seconds.' :
+      'This hand made a dip, but Classic let it pass. Try another hand on the same grey room signal.',
+    walk:'This dip is gradual. The signal drifts down and back up without a press.',
     offline:'The gap is a lost connection. After the signal returns, the filter spends about 11 seconds relearning the new level.'
   };
   $('caption').textContent = explain[mode];
@@ -292,12 +300,16 @@ function signalLab(wb) {
 }
 async function startChart() {
   try {
-    const response = await fetch('assets/button.wasm?v=mix1');
+    const response = await fetch('assets/button.wasm?v=hand2');
     if (!response.ok) throw Error('Demo unavailable');
     const {instance} = await WebAssembly.instantiate(await response.arrayBuffer(),{});
     const wb = instance.exports;
     wb._initialize();
     plot(wb,'cover');
+    $('another').addEventListener('click',()=>{
+      handSeed = (handSeed+1)>>>0;
+      plot(wb,'cover');
+    });
     for (const btn of document.querySelectorAll('[data-case]'))
       btn.addEventListener('click',()=> plot(wb,btn.dataset.case));
     $('plain').hidden = true;
