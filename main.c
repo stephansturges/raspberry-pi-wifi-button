@@ -134,7 +134,7 @@ static int capture(wb_button *b, wb_radio *r, const struct wb_training *d,
     fputs("Leave the Pi uncovered. Walk past, approach, stand nearby and move away.\n"
           "Vary the activity. A quiet clock alone cannot teach the button.\n"
           "Try a few minutes at 1x, 10 minutes at 1.5x or 30 minutes or more at 2x.\n"
-          "The profile keeps summaries and weights locally. No actions will run.\n", stderr);
+          "Training mixes cover shapes with your room. Only summaries are saved locally.\n", stderr);
     progress(d, sensitivity);
     if (keyboard && !confirm("Press Enter to start, or type q then Enter to cancel. ")) return -1;
     struct sigaction action = {0}, previous;
@@ -202,6 +202,7 @@ static int learn(const char *path, struct wb_training *d, struct wb_model *m,
             1000*(now()-fitting));
     fprintf(stderr, "Saved %s. ", path);
     progress(d, sensitivity);
+    fprintf(stderr, "%.0f mixed covers. Only real room dips count toward the minimum.\n", d->mixed[0]);
     return 0;
 }
 

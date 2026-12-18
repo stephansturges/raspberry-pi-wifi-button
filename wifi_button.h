@@ -55,6 +55,9 @@ struct wb_training {
     uint64_t hz, samples;
     /* Lower triangle of the feature cross-products. gram[0] counts dips. */
     double gram[WB_TERMS * (WB_TERMS+1) / 2];
+    /* Count and feature sums of covers mixed into real room windows.
+     * Synthetic positives never count toward the minimum real dips. */
+    double mixed[WB_TERMS];
 };
 unsigned wb_required(double sensitivity);
 int wb_set_model(wb_button *button, const struct wb_model *model);

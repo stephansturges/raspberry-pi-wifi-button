@@ -174,7 +174,7 @@ struct shape {
     double gap, novelty, settling, slip, approach, local;
 };
 
-static double step_fit(const wb_button *b, double start, double *change, int *rebound,
+static double step_fit(const wb_button *b, double start, double cover, double *change, int *rebound,
                        int *settled, struct shape *s)
 {
     /* Equal time bins prevent a burst of repeated driver readings from
@@ -188,6 +188,26 @@ static double step_fit(const wb_button *b, double start, double *change, int *re
         while (j < b->used && stamp(b,j) < lo + WB_HOLD/BINS) ++j;
         if (j == first) return INFINITY;
         y[i] = raw_quant(b->value + b->pos + first, j-first, .5);
+    }
+    if (cover > 0) {
+        /* A light landing, or a firmer cover with a short central peak.
+         * The latter is a coarse normalized envelope from calibration.
+         * Only edit the local training bins, never the live readings. */
+        for (int i = 0; i < BINS; ++i) {
+            double scale = cover == 2 ? (i == 0 ? .5 : 1)
+                                       : (i >= 3 && i < 6 ? 1 : .9);
+            y[BINS+i] -= cover * b->noise * scale;
+        }
+    }
+    if (ai(b)) {
+        /* Estimate a walking trend strictly before the edge. Leave the
+         * final 400 ms out so a hand landing cannot erase its own step.
+         * Level just the lead-in, with a noise-scaled bound. Hold the
+         * estimate fixed over the gesture instead of extrapolating it. */
+        double left = quant(y,3,.5), mid = quant(y+3,2,.5), right = quant(y+5,3,.5);
+        double slope = left > mid && mid > right ? min2(b->noise/12,(left-right)/5) : 0;
+        for (int i = 0; i < BINS-2; ++i)
+            y[i] -= slope * (BINS-2-i);
     }
     *change = quant(y,BINS,.5) - quant(y+BINS,BINS,.5);
     /* A tap can start with an overshoot. For a small gesture, the
@@ -224,6 +244,12 @@ static double step_fit(const wb_button *b, double start, double *change, int *re
             low = min2(low,quant(y+i,3,.5));
         if (min2(landing,end)-low >= 2*b->noise &&
             end >= b->weak-b->noise) *rebound = 1;
+        if (min2(landing,end)-low >= 1.5*b->noise &&
+            end >= landing-.5*b->noise && end >= b->weak && s->novelty <= 1) *rebound = 1;
+        /* An isolated bright tick can make a continuing walk look like
+         * a sharp edge. Compare the last bin with the local floor. */
+        if (y[BINS-1] - quant(y+BINS-5,4,.5) >= b->noise &&
+            gap <= 2*b->noise && *change <= 2*b->noise && s->novelty <= 1) *rebound = 1;
     }
     if (quant(y+BINS,BINS,.75) >= quant(y,BINS,.25)) return INFINITY;
     const double *tail = y + 3*BINS/2;
@@ -277,6 +303,10 @@ static double score_shape(wb_button *b, const struct shape *s, double fit, doubl
         max2(-1,min2(1,s->settling)), -max2(0,min2(2,s->slip)),
         max2(-1,min2(1,s->approach))
     };
+    if (b->training && weight == 0) {
+        for (unsigned i = 0; i < WB_TERMS; ++i) b->training->mixed[i] += x[i];
+        return 0;
+    }
     if (b->training) {
         unsigned k = 0;
         for (unsigned i = 0; i < WB_TERMS; ++i)
@@ -287,6 +317,18 @@ static double score_shape(wb_button *b, const struct shape *s, double fit, doubl
     double score = 0;
     for (unsigned i = 0; i < WB_TERMS; ++i) score += b->model.weight[i]*x[i];
     return score;
+}
+
+/* One hypothetical hand on each nonoverlapping four-second background.
+ * Use the same feature path as real presses, including detrending. */
+static void mix_cover(wb_button *b)
+{
+    struct shape s = {0};
+    double change, depth = (b->training->samples/(4*b->hz))%2 ? 2 : 3;
+    int rebound = 0, settled = 0;
+    double fit = step_fit(b,b->last-WB_HOLD+1./b->hz,depth,
+                          &change,&rebound,&settled,&s);
+    if (!rebound && fit < 1 && s.gap > 0) score_shape(b,&s,fit,0);
 }
 
 static int accepts(wb_button *b, const struct shape *s)
@@ -303,7 +345,7 @@ static int accepts(wb_button *b, const struct shape *s)
             struct shape shifted = {0};
             double change;
             int rebound = 0, settled = 0;
-            double fit = step_fit(b,b->start-1./b->hz,&change,&rebound,&settled,&shifted);
+            double fit = step_fit(b,b->start-1./b->hz,0,&change,&rebound,&settled,&shifted);
             if (fit < 1) {
                 weight = .75;
                 score_shape(b,&shifted,fit,1-weight);
@@ -504,7 +546,7 @@ static enum wb_event pending(wb_button *b)
     double delta = 0;
     int rebound = 0, settled = 0;
     struct shape shape = {0};
-    o->fit = step_fit(b, b->start, &delta, &rebound, &settled, &shape);
+    o->fit = step_fit(b, b->start, 0, &delta, &rebound, &settled, &shape);
     /* A first press and its lift can depress the historical low for
      * one history window. Only for a repeat after release, let a clean
      * landing use the two-second local low as a second reference. */
@@ -537,6 +579,11 @@ static enum wb_event pending(wb_button *b)
     double limit = .8 * min2(1, o->peak_speed / (flat ? 1.5*o->min_speed : 2*drift_speed));
     if (flat && fabs(first - last) <= TICK/2 && delta >= 2*b->noise)
         limit = max2(limit, 2./3.);
+    /* A clearly separated repeat after release can settle more slowly.
+     * Still require the step to beat a gradual fade, plus the AI veto. */
+    if (b->model.examples && b->last - b->last_press < 24 &&
+        shape.gap >= 2 && shape.novelty >= 2 && o->depth >= 3*b->noise)
+        limit = max2(limit,.9);
     if (!settled && delta <= b->noise + TICK && last-first >= b->noise) shallow = 1;
     if (shallow || o->peak_speed*EDGE < o->depth/(settled ? 3.5 : 2) || o->fit > limit) {
         if (b->model.examples && second_edge(b)) return WB_NONE;
@@ -593,6 +640,8 @@ enum wb_event wb_feed(wb_button *b, double now, int dbm)
     double dt = ((now-stamp(b,b->used-n-1)) +
                  (stamp(b,b->used-n)-stamp(b,b->used-2*n)))*.5;
     o->speed = (before-o->level)/dt;
+    if (b->training && b->phase != LEARNING && b->used >= 4*b->hz &&
+        b->training->samples % (4*b->hz) == 0) mix_cover(b);
     if (b->phase == HELD) return release(b,before);
     if (b->phase == PENDING) return pending(b);
     enum wb_event event = WB_NONE;

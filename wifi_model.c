@@ -41,6 +41,10 @@ static int valid(const struct wb_training *d)
     if (n < 0 || n > d->samples || floor(n) != n) return 0;
     for (unsigned i = 0; i < COUNT(d->gram); ++i)
         if (!isfinite(d->gram[i]) || fabs(d->gram[i]) > 9*n) return 0;
+    double count = d->mixed[0];
+    if (count < 0 || count > d->samples || floor(count) != count) return 0;
+    for (unsigned i = 0; i < WB_TERMS; ++i)
+        if (!isfinite(d->mixed[i]) || fabs(d->mixed[i]) > 3*count) return 0;
     return 1;
 }
 
@@ -59,7 +63,12 @@ int wb_fit(const struct wb_training *d, struct wb_model *m)
                 pos += hand[r][i]*hand[r][j];
             for (unsigned r = 0; r < COUNT(room); ++r)
                 neg += (6.0/COUNT(room))*room[r][i]*room[r][j];
-            pos /= COUNT(hand);
+            /* Give the local mean a quarter of one cover anchor's weight. This
+             * keeps long sessions from drowning out the built-in shapes. */
+            if (d->mixed[0] > 0) {
+                pos += .25*(d->mixed[i]/d->mixed[0])*(d->mixed[j]/d->mixed[0]);
+                pos /= COUNT(hand)+.25;
+            } else pos /= COUNT(hand);
             neg /= d->gram[0] + 6;
             a[i][j] = a[j][i] = .5*(pos+neg);
             if (!j) target[i] = .5*(pos-neg);
@@ -99,9 +108,8 @@ int wb_fit(const struct wb_training *d, struct wb_model *m)
 struct profile {
     unsigned char magic[8];
     struct wb_training data;
-    double weight[WB_TERMS];
 };
-static const unsigned char magic[8] = {'W','F','B','R',1,0,0,0};
+static const unsigned char magic[8] = {'W','F','B','R',2,0,0,0};
 
 static uint32_t checksum(const struct profile *p)
 {
@@ -121,14 +129,21 @@ int wb_profile_load(const char *path, struct wb_training *d, struct wb_model *m)
     int ok = fread(&p, sizeof p, 1, f) == 1 && fread(&sum, sizeof sum, 1, f) == 1
         && fgetc(f) == EOF && !ferror(f);
     if (fclose(f)) return -1;
-    if (!ok || sum != checksum(&p) || memcmp(p.magic, magic, sizeof magic) ||
-        !valid(&p.data)) {
+    /* Version one stored the fitted weights in the last eight doubles.
+     * Keep its real observations. Version two stores mixed sums there
+     * instead and reconstructs the weights once on load. */
+    if (!ok || sum != checksum(&p)) { errno = EINVAL; return -1; }
+    if (p.magic[4] == 1) {
+        p.magic[4] = magic[4];
+        memset(p.data.mixed, 0, sizeof p.data.mixed);
+    }
+    if (memcmp(p.magic, magic, sizeof magic) || !valid(&p.data)) {
         errno = EINVAL;
         return -1;
     }
     *d = p.data;
     *m = (struct wb_model){.hz=d->hz, .examples=(uint64_t)d->gram[0]};
-    memcpy(m->weight, p.weight, sizeof m->weight);
+    if (m->examples >= wb_required(1) && wb_fit(d,m)) { errno = EINVAL; return -1; }
     return 0;
 }
 
@@ -137,11 +152,6 @@ int wb_profile_save(const char *path, const struct wb_training *d)
     if (!valid(d)) { errno = EINVAL; return -1; }
     struct profile p = {.data = *d};
     memcpy(p.magic, magic, sizeof magic);
-    if (d->gram[0] >= wb_required(1)) {
-        struct wb_model model;
-        if (wb_fit(d, &model)) { errno = EINVAL; return -1; }
-        memcpy(p.weight, model.weight, sizeof p.weight);
-    }
     uint32_t sum = checksum(&p);
     char *tmp = malloc(strlen(path) + sizeof ".XXXXXX");
     if (!tmp) return -1;

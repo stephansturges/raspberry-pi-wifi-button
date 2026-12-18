@@ -21,7 +21,7 @@ You supply the action.
   Start here if a firm cover works well.
 * **Local AI** learns what movement around *your* Pi looks like so you can
   try a lighter touch. You collect hands-off examples. The Pi trains and
-  runs a tiny time-series classifier in C. You can switch back at any time.
+  runs a [seven-input ridge classifier](#what-kind-of-ai-is-it) in C. You can switch back at any time.
 
 This is an experiment. A person walking past can look just like a hand.
 Very light or repeated covers can be missed. Use reversible actions and
@@ -132,54 +132,60 @@ It can give a sharper second drop during an approach its own full hold.
 After release, a clean repeat can use the level just before that touch
 while the previous one is still in the history.
 
-### Inside the tiny model
+### What kind of AI is it?
 
-The [filter](wifi_button.c) turns four seconds of readings into twenty
-200 ms medians. Seven features describe separation before and after the
-drop, how unusual the low is, recent activity, step versus drift, settling,
-a late fall and the approach. AI can veto a candidate. It cannot skip the
-hold, release or cooldown.
+**A ridge classifier with seven inputs and one score.** Think of it as a
+tiny scorecard your Pi learns to fill in. A sudden drop gets points.
+A slow fade or a signal that bounces back can lose points. Turn up
+sensitivity and a smaller score is enough. The Pi still checks that you
+held your hand there and lifted it before another press.
 
-The [trainer](wifi_model.c) combines local negative examples with a few
-idealized cover and background patterns. It fits a class-balanced,
-regularized linear classifier with nonnegative slopes and a bias. This is
-why you can teach it with background movement alone. It uses no downloaded
-weights, Python or ML runtime. The eight coefficients stay fixed between
-training sessions. The short-term signal estimates keep adapting.
+The [C filter](wifi_button.c) turns four seconds of Wi-Fi into twenty
+200 ms medians. It estimates gradual movement before the dip and flattens
+that part of the signal. It freezes the correction during the hold.
+Seven clues describe the size of the drop, how unusual the low is, recent
+movement, step versus drift, settling, a late fall and the approach.
 
-During training at 10 Hz or higher, the Pi also checks the same dip one
-sample earlier. If both views look like plausible presses, the original
-gets 75% of the weight and the shifted view gets 25%. They still count
-as one example. This timing augmentation costs nothing while listening.
-It preserved the recorded light covers, though the alternate sampling
-phase below still fooled it.
+#### How does it learn without asking you to press?
 
-Training keeps sums of products of the features, so it can extend the fit
-without storing a trace. The profile on the tested Pi is **380 bytes**,
-including those statistics, the fitted weights and a checksum. The file
-is private by default and intended for the same machine. The listener
-never writes readings or access point identifiers. It makes no network
-probes and changes no Wi-Fi settings.
+The Pi records ordinary movement as negative examples. During training it
+also overlays two simulated hand shapes on real four-second windows from
+your room. One lands gently. The other drops quickly and holds. The mean
+of the usable mixtures contributes a small local example alongside the
+built-in cover patterns. Only real room dips count toward the minimum.
+
+The [trainer](wifi_model.c) uses class-balanced ridge regression, with
+nonnegative weights on the signed clues and a learned bias. It fits those
+eight numbers in C. At 10 Hz or higher it can also look at each room dip
+one sample earlier. The original gets 75% of the weight and the shifted
+copy gets 25%. They count as one example.
+
+The **380-byte profile** holds running statistics, a summary of mixed
+covers and a checksum. The Pi reconstructs the weights when loading it.
+Earlier profiles still load. To use background mixing with an existing
+profile, add a training session. Back it up first if you plan to use the
+old program again, as the new file format is version 2. Recordings and
+network identifiers stay out of the profile.
 
 ## Benchmark
 
 Measured on a Raspberry Pi Zero 2 W Rev 1.0, 64-bit Linux 6.12.47, GCC
 12.2, `-O2`, while streaming internet radio. Training from 36,001 saved
-readings at 20 Hz took **0.32 seconds** including replay. The final fit
-and save took **0.3 ms** for the measured 26 useful dips.
+readings at 20 Hz took **0.34 seconds** including replay. The final fit
+and save took **0.3 ms** for 26 real dips and 261 mixed covers.
 
 After replacing the per-reading buffer shifts with a ring and using
-integer histogram bins, the AI filter went from **9.47 to 5.62 µs per
+integer histogram bins, the AI filter went from **9.47 to 5.66 µs per
 reading** at 2×. These are medians of five timed batches of two passes
 over the same 36,001 readings on the Pi. This measures processing only.
 State grew from 2,976 to 3,072 bytes at 20 Hz and from 5,632 to 5,832 at
 40 Hz.
 
-In a side-by-side 90-second measurement on the same streaming Pi at
-20 Hz and 2×, both listeners used the same AI profile. Including Wi-Fi
-reads, the earlier command used **0.586%** of one core and this build
-used **0.547%** (128 KiB private, 1,432 KiB resident). Neither fired.
-This one run measures CPU use. We did not measure power in watts.
+The current AI listener at 20 Hz and 2× used **0.517% of one core**,
+136 KiB private and 1,440 KiB resident over 45 seconds after readiness.
+This includes the Wi-Fi reads. The earlier optimization alone measured
+0.547% alongside 0.586% for the original listener in a separate 90-second
+comparison. Expect variation between runs.
 
 The original comparison across modes and rates below comes from the earlier [5c9b513 build](https://github.com/stephansturges/raspberry-pi-wifi-button/tree/5c9b513).
 
@@ -228,11 +234,12 @@ with that same profile, starting both modes fresh each time at 20 Hz.
 These clips informed development. They can't tell us how often the button
 will work in another room.
 
-With a full 30-minute profile, another sampling phase of an overlapping
-recording still produced a false press. The first live AI version missed
-repeated light covers, which led to the local reference check above.
-Both covers in our live check before adding timing augmentation changed
-the station.
+One sampling alignment of an overlapping recording still produced a
+false press on the previous build. With the full 30-minute profile,
+this version ignored it at both alignments and detected both confirmed
+light covers on replay. A stress test with 72 noisy variations of those
+two covers went from 51 to 54 detections. Those are synthetic variations
+of two events. The changes include both training and filter rules.
 
 ## Use the output
 

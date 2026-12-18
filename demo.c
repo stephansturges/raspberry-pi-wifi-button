@@ -17,6 +17,11 @@ int demo_fit(void)
     return wb_fit(&data, &model) ? 0 : (int)model.examples;
 }
 
+int demo_mixed(void)
+{
+    return (int)data.mixed[0];
+}
+
 int demo_apply(wb_button *b)
 {
     return wb_set_model(b, &model);

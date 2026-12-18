@@ -254,7 +254,7 @@ function signalLab(wb) {
         const noise = .48*Math.sin(.21*(i+phase))+.22*Math.sin(.731*(i+phase));
         if (wb.wb_feed(b,t,-50+Math.round(noise-motion))===6) presses++;
       }
-      return mode === 'train' ? {samples,count:wb.demo_fit()} : presses;
+      return mode === 'train' ? {samples,count:wb.demo_fit(),mixed:wb.demo_mixed()} : presses;
     } finally { wb.wb_destroy(b); }
   }
   function compare(mode) {
@@ -278,7 +278,7 @@ function signalLab(wb) {
       trial++;
       $('lab-count').textContent = result.count+' dips learned';
       $('lab-result').textContent = result.samples.toLocaleString('en-US')+
-        ' simulated readings. Both modes saw the same new signal at 2×. Real rooms can be trickier.';
+        ' simulated readings and '+result.mixed+' mixed cover examples. Both modes saw the same new signal at 2×.';
       fit.querySelector('span').textContent = 'Try a new signal';
       ribbon.classList.add('learned');
     } catch {
@@ -292,7 +292,7 @@ function signalLab(wb) {
 }
 async function startChart() {
   try {
-    const response = await fetch('assets/button.wasm?v=ai3');
+    const response = await fetch('assets/button.wasm?v=mix1');
     if (!response.ok) throw Error('Demo unavailable');
     const {instance} = await WebAssembly.instantiate(await response.arrayBuffer(),{});
     const wb = instance.exports;

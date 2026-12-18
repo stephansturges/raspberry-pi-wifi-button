@@ -32,6 +32,6 @@ demo: wifi_button.c wifi_button.h wifi_model.c wifi_model.h demo.c
 	$(ZIG) cc -target wasm32-wasi -Oz -std=c11 -s -mexec-model=reactor \
 	    -Wl,--export=wb_create -Wl,--export=wb_destroy -Wl,--export=wb_set_sensitivity \
 	    -Wl,--export=wb_feed -Wl,--export=wb_bytes -Wl,--export=demo_start \
-	    -Wl,--export=demo_fit -Wl,--export=demo_apply -o docs/assets/button.wasm \
+	    -Wl,--export=demo_fit -Wl,--export=demo_mixed -Wl,--export=demo_apply -o docs/assets/button.wasm \
 	    wifi_button.c wifi_model.c demo.c
 	chmod 644 docs/assets/button.wasm

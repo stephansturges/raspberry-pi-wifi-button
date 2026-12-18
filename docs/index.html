@@ -20,7 +20,7 @@
   <link rel="preload" href="assets/fonts/inter-tight-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/inter-tight-italic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css?v=pi4">
-  <script defer src="app.js?v=ai3"></script>
+  <script defer src="app.js?v=mix1"></script>
 </head>
 <body id="top">
   <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -85,16 +85,16 @@
               <tr><th scope="row">Nobody nearby <small>8 min</small></th><td>0</td><td>0</td></tr>
             </tbody>
           </table>
-          <p>These recordings helped us build the filter. In a separate replay, shifting the samples by 25 milliseconds let one false press through. Both deliberate covers changed the station in our final live test.</p>
+          <p>These recordings helped us build the filter. The new filter caught both confirmed light covers on replay. We still need more rooms and hands to measure accuracy.</p>
           <details>
             <summary>How we tested it</summary>
             <p>We trained on the first 10 minutes of a half-hour recording. That gave us eight useful dips. We kept that profile and started both modes fresh at 20 readings per second for each replay. The first row uses the remaining 20 minutes.</p>
-            <p>For the timing check, we trained on the full half hour. We took every other reading from a second, overlapping recording. Starting on odd readings gave one false press. Starting on even readings gave zero. We used the full profile for the two live covers.</p>
+            <p>For the timing check, we trained on the full half hour. We took every other reading from a second, overlapping recording. One sampling alignment fooled the previous version. The current filter rejected that false press on both alignments.</p>
           </details>
           <details>
             <summary>Did extra training examples help?</summary>
-            <p>We tried timing augmentation. We showed the model each eligible dip again, starting one reading earlier. The original got three quarters of the weight.</p>
-            <p>We saw no accuracy gain. Both models caught the two confirmed light covers on replay. Both still let the same false press through. In that case, changing just one reading by 1 dB flipped the final decision.</p>
+            <p>Shifting the timing alone didn’t help. We then combined motion correction, mixed cover examples and more careful checks for a returning signal.</p>
+            <p>On 72 noisy variations of two real light covers, the combined changes caught 54, up from 51. These were synthetic stress tests. We can’t give mixing alone the credit.</p>
           </details>
         </div>
       </div>
@@ -140,9 +140,9 @@
         <div>
           <p class="eyebrow">02 / On-device AI</p>
           <h2>Teach it<br>your <em>room.</em></h2>
-          <p>Walk around. Open a door. Leave the Pi untouched. It learns what everyday movement looks like in your Wi-Fi signal.</p>
-          <p>A tiny <strong>linear classifier</strong> weighs seven clues from four seconds of Wi-Fi, like how fast the signal fell and how steady it stayed. It combines them into one score to decide when to ignore a dip.</p>
-          <p>Your Pi learns the weights from room activity and built-in examples of hand covers. It trains locally in C. The profile fits in <strong>380&nbsp;bytes</strong>.</p>
+          <p>Walk around with the Pi uncovered. It mixes two hand shapes into your room’s Wi-Fi readings, so it can practice spotting a cover while someone walks by.</p>
+          <p>A <strong>ridge classifier</strong> is a tiny linear model. It weighs seven clues from four seconds of Wi-Fi, like how fast the signal fell and how steady it stayed. It combines them into one score to decide when to ignore a dip.</p>
+          <p>The Pi adjusts for a gradual fall before a touch. It trains locally in C. Your profile fits in <strong>380&nbsp;bytes</strong>.</p>
           <a class="link" id="ai-install" href="#install">Set up AI on my Pi <svg class="icon"><use href="#down"/></svg></a>
         </div>
         <div class="lab-box">
@@ -169,18 +169,18 @@
         <h2>How much<br><em>CPU?</em></h2>
       </div>
       <div class="numbers">
-        <div class="big"><strong id="cpu">0.55%</strong><span>of one CPU core<br>Local AI · 20 Hz</span></div>
-        <p id="cost">We measured the full listener in our optimized build, Wi-Fi reads included, while the Pi streamed radio. We didn’t measure power in watts.</p>
+        <div class="big"><strong id="cpu">0.52%</strong><span>of one CPU core<br>Local AI · 20 Hz</span></div>
+        <p id="cost">We measured the full listener for 45 seconds, Wi-Fi reads included, while the Pi streamed radio. We didn’t measure power in watts.</p>
         <dl class="timings">
-          <div><dt>Per reading</dt><dd>5.62 µs</dd></div>
-          <div><dt>Training</dt><dd>0.32 s</dd></div>
+          <div><dt>Per reading</dt><dd>5.66 µs</dd></div>
+          <div><dt>Training</dt><dd>0.34 s</dd></div>
           <div><dt>Filter state</dt><dd>3 KiB</dd></div>
         </dl>
         <details>
           <summary>What changed?</summary>
-          <p>We stopped copying five seconds of readings each time a new one arrived. With that change and faster calculations, the filter used <strong>41% less CPU time per reading</strong>, down from 9.47 to 5.62 µs.</p>
-          <p>We ran both versions side by side for 90 seconds at 2× sensitivity with the same AI profile. Including Wi-Fi reads, the original used 0.586% of one core and the optimized build used 0.547%. That’s one run on one Pi.</p>
-          <p>We timed the filter alone by replaying 36,001 readings in memory. Training took 0.32 seconds to process the same half hour of saved data and fit a model from 26 useful dips.</p>
+          <p>We stopped copying five seconds of readings each time a new one arrived. With that change and faster calculations, the filter used <strong>40% less CPU time per reading</strong>, down from 9.47 to 5.66 µs.</p>
+          <p>The latest listener used 0.517% of one core at 2× sensitivity and 136 KiB of private memory. This is one run on one Pi.</p>
+          <p>We timed the filter alone by replaying 36,001 readings in memory. Training took 0.34 seconds to process the same half hour of saved data and learn from 26 useful dips and 261 mixed covers.</p>
         </details>
         <a class="link" href="https://github.com/stephansturges/raspberry-pi-wifi-button#benchmark">Run the benchmark <svg class="icon"><use href="#arrow"/></svg></a>
       </div>
