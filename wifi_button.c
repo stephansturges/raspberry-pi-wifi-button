@@ -1,0 +1,366 @@
+#include "wifi_button.h"
+
+#include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* All amplitudes below are *differences*. The observation unit is one
+ * integer dBm tick. There is no assumed access point power or distance. */
+#define EDGE 0.4
+#define TICK 1.0
+enum { RAW = 5 * WB_HZ, HISTORY = 24 * WB_HZ, BINS = 10, STEPS = 256 };
+enum phase { LEARNING, ARMED, PENDING, HELD };
+
+struct wb_button {
+    struct wb_info out;
+    enum phase phase;
+    unsigned hz, n, used, count, head, dips, lifted;
+    double time[RAW], value[RAW], delta[2 * WB_HZ + 3];
+    /* Historical median and downward speed in dB per edge window. */
+    struct { float level, fall; } room[HISTORY];
+    double last, refresh, guard, start, noise, last_short, short_depth, bias;
+    double sensitivity, covered;
+};
+
+static double min2(double a, double b) { return a < b ? a : b; }
+static double max2(double a, double b) { return a > b ? a : b; }
+
+/* Tiny windows. No heap allocations while sampling. */
+static double quant(const double *x, unsigned n, double q)
+{
+    double a[RAW];
+    if (!n || n > RAW) return NAN;
+    for (unsigned i = 0; i < n; ++i) {
+        unsigned j = i;
+        while (j && a[j-1] > x[i]) { a[j] = a[j-1]; --j; }
+        a[j] = x[i];
+    }
+    if (q == .5) return (a[(n-1)/2] + a[n/2]) * .5;
+    return a[(unsigned)(q * (n-1) + .5)];
+}
+
+static unsigned bin(double x)
+{
+    return (unsigned)min2(STEPS-1, max2(0, 2*x + .5));
+}
+
+static unsigned rank_bin(const unsigned *hist, unsigned kth)
+{
+    for (unsigned i = 0; i < STEPS; ++i) {
+        if (kth < hist[i]) return i;
+        kth -= hist[i];
+    }
+    return STEPS-1;
+}
+
+static unsigned past(const wb_button *b, unsigned i)
+{
+    return (b->head + HISTORY - 1 - i) % HISTORY;
+}
+
+/* Separate the slow room distribution from the immediate pre-edge level.
+ * The last hold-length of readings stays out of these statistics, so a
+ * hand cannot set its own threshold. Increasing signal followed by a
+ * return to normal only counts for the part below the room level. */
+static void calibrate(wb_button *b)
+{
+    unsigned levels[STEPS] = {0}, falls[STEPS] = {0};
+    unsigned lag = (unsigned)(WB_HOLD*b->hz);
+    unsigned count = b->count - lag;
+    for (unsigned i = lag; i < b->count; ++i)
+        ++levels[bin(-b->room[past(b,i)].level)];
+    double ref = -.25*(rank_bin(levels, (count-1)/2) + rank_bin(levels, count/2));
+    for (unsigned i = lag; i < b->count; ++i) {
+        unsigned k = past(b,i);
+        ++falls[bin(min2(b->room[k].fall, ref + TICK/2 - b->room[k].level))];
+    }
+    b->out.reference = ref;
+    b->noise = max2(TICK, rank_bin(falls, (unsigned)(.90*(count-1)+.5))*.5);
+    double fast = rank_bin(falls, (unsigned)(.98*(count-1)+.5))*.5;
+    /* Gain scales the relative amplitude and slope thresholds. Stay above
+     * a single integer RSSI tick, since ordinary rounding often produces
+     * a persistent one-tick step. It cannot reliably indicate a gesture. */
+    b->out.margin = max2(TICK*1.25, (b->noise + TICK/2) / b->sensitivity);
+    b->out.min_speed = max2(TICK*1.25, (max2(b->noise+TICK/2,fast) + TICK/4) / b->sensitivity) / EDGE;
+    b->refresh = b->last + EDGE/2 - .5/b->hz;
+}
+
+/* Residual energy of fitting y = intercept + slope*x to a time series.
+ * A step has two flat regions. A fade is a line, possibly after a
+ * steady approach. Only a falling signal can be a button press. */
+static double residual(const double *y, int onset, int width)
+{
+    double sx=0, sy=0, xx=0, xy=0, yy=0;
+    const int size = 2*BINS;
+    for (int i = 0; i < size; ++i) {
+        double x = max2(0, i - onset);
+        if (width) x = min2(x, width);
+        double v = y[i] - y[0];
+        sx += x; sy += v; xx += x*x; xy += x*v; yy += v*v;
+    }
+    xx -= sx*sx/size;
+    xy -= sx*sy/size;
+    yy -= sy*sy/size;
+    if (width && xy >= 0) return INFINITY;
+    return max2(0, yy - xy*xy/xx);
+}
+
+static double step_fit(const wb_button *b, double *change)
+{
+    /* Equal time bins prevent a burst of repeated driver readings from
+     * dominating the fit. Use the same two seconds on each side. */
+    double y[2*BINS];
+    unsigned j = 0;
+    for (int i = 0; i < 2*BINS; ++i) {
+        double lo = b->start + (i-BINS)*(WB_HOLD/BINS) - .5/b->hz;
+        while (j < b->used && b->time[j] < lo) ++j;
+        unsigned first = j;
+        while (j < b->used && b->time[j] < lo + WB_HOLD/BINS) ++j;
+        if (j == first) return INFINITY;
+        y[i] = quant(b->value + first, j-first, .5);
+    }
+    *change = quant(y,BINS,.5) - quant(y+BINS,BINS,.5);
+    if (quant(y+BINS,BINS,.75) >= quant(y,BINS,.25)) return INFINITY;
+    double lo = quant(y,2*BINS,.15), hi = quant(y,2*BINS,.85);
+    for (int i = 0; i < 2*BINS; ++i) y[i] = min2(hi,max2(lo,y[i]));
+    double drift = min2(residual(y,0,0),residual(y,BINS-2,0));
+    if (drift < 1e-8) return INFINITY;
+    double step = INFINITY;
+    for (int i = BINS-2; i <= BINS+1; ++i)
+        step = min2(step, residual(y,i,1));
+    return step/drift;
+}
+
+void wb_reset(wb_button *b)
+{
+    unsigned hz = b->hz;
+    double guard = b->guard, gain = b->sensitivity;
+    memset(b,0,sizeof *b);
+    b->sensitivity = gain;
+    b->hz = hz;
+    b->n = hz*2/5;
+    b->last = b->last_short = -INFINITY;
+    b->guard = guard;
+    b->out.fit = NAN;
+}
+
+wb_button *wb_create(unsigned hz)
+{
+    if (hz != 5 && hz != 10 && hz != WB_HZ) return NULL;
+    wb_button *b = calloc(1,sizeof *b);
+    if (b) { b->hz = hz; b->sensitivity = 1; wb_reset(b); }
+    return b;
+}
+
+int wb_set_sensitivity(wb_button *b, double factor)
+{
+    if (!b || b->used || b->phase != LEARNING ||
+        !isfinite(factor) || factor < .5 || factor > 2) return -1;
+    b->sensitivity = factor;
+    return 0;
+}
+
+void wb_destroy(wb_button *b) { free(b); }
+size_t wb_bytes(void) { return sizeof(wb_button); }
+const struct wb_info *wb_info(const wb_button *b) { return &b->out; }
+void wb_busy(wb_button *b) { b->guard = INFINITY; }
+void wb_finished(wb_button *b, double now) { b->guard = now + WB_GUARD; }
+
+static enum wb_event release(wb_button *b, double prior)
+{
+    struct wb_info *o = &b->out;
+    unsigned m = 2*b->n;
+    const double *recent = b->value + b->used - m;
+    if (o->speed >= o->min_speed) {
+        b->lifted = 0;
+        return WB_NONE;
+    }
+    /* Require a sustained lift relative to the covered level. If ambient
+     * power moved, a fresh upward step can also release a held button.
+     * Never release it just because the guard expired. */
+    /* The hand can keep descending after the chime. Remember the lowest
+     * sustained covered level so a slower lift still supplies positive
+     * evidence even when the signal settles below the old baseline. */
+    b->covered = min2(b->covered, quant(recent,m,.75));
+    double depth = o->reference - b->covered;
+    double gain = max2(min2(b->noise,depth), depth/2 - TICK/2);
+    double low = quant(recent,m,.25);
+    /* A lift often happens while the player is still buffering. Remember
+     * it even if the room settles at a different level before guard expiry.
+     * Still require a fresh edge AFTER the guard for the next press. */
+    double recovered = min2(low,min2(prior,o->level));
+    if (b->last < b->guard) {
+        if (b->lifted && o->reference - o->level >= max2(b->noise + TICK/2,o->depth/2))
+            b->lifted = 0;
+        if (recovered >= o->reference && b->used >= 2*m &&
+            quant(recent-m,m,.25) >= o->reference) b->lifted = 1;
+        return WB_NONE;
+    }
+    if (recovered < b->covered + gain) {
+        if (b->used < 2*m || b->time[b->used-2*m] < b->guard) return WB_NONE;
+        if (low - quant(recent-m,m,.75) < max2(gain,o->margin) &&
+            (!b->lifted || quant(recent-m,2*m,.9)-quant(recent-m,2*m,.1) > b->noise)) return WB_NONE;
+    }
+    unsigned levels[STEPS] = {0};
+    for (unsigned i = 0; i < b->count; ++i)
+        ++levels[bin(-b->room[past(b,i)].level)];
+    double old = -.25*(rank_bin(levels,(b->count-1)/2) + rank_bin(levels,b->count/2));
+    double shift = min2(0, quant(recent,m,.5) + b->noise - old);
+    for (unsigned i = 0; i < b->count; ++i) b->room[past(b,i)].level += (float)shift;
+    o->reference = old + shift;
+    b->phase = ARMED;
+    return WB_REARMED;
+}
+
+static enum wb_event pending(wb_button *b)
+{
+    struct wb_info *o = &b->out;
+    double d = o->reference - o->level;
+    double floor = b->noise / b->sensitivity;
+    unsigned n = b->n;
+    o->duration = b->last - b->start;
+    if (b->dips >= sizeof b->delta/sizeof b->delta[0] ||
+        (d <= floor && (d <= (1-b->sensitivity)*TICK || b->dips < n ||
+                        quant(b->delta+b->dips-n,n,.5) < floor))) {
+        b->phase = ARMED;
+        if (o->duration >= 2*EDGE) {
+            b->last_short = b->start;
+            b->short_depth = quant(b->delta,b->dips,.5);
+        }
+        return WB_SHORT;
+    }
+    b->delta[b->dips++] = d;
+    if (o->duration <= 2*EDGE) o->peak_speed = max2(o->peak_speed,o->speed);
+    if (o->duration < WB_HOLD - .5/b->hz) return WB_NONE;
+    if (b->dips < 2*n) { b->phase = ARMED; return WB_SHORT; }
+    /* A decisive edge may recover up to one tick lost to quantisation of
+     * the local reference. Do this only after the hold has survived. */
+    if (b->bias > 0 && (o->peak_speed - o->min_speed)*EDGE > b->noise) {
+        o->reference += b->bias;
+        d += b->bias;
+        for (unsigned j = 0; j < b->dips; ++j) b->delta[j] += b->bias;
+    }
+    o->depth = quant(b->delta,b->dips,.5);
+    double first = quant(b->delta,n,.5), last = quant(b->delta+b->dips-n,n,.5);
+    int shallow = d < floor || max2(d,last) < o->margin || o->depth < o->margin ||
+                  quant(b->delta,b->dips,.25) < floor;
+    if (b->start-b->last_short < 2*WB_HOLD &&
+        o->depth <= min2(b->short_depth,(b->noise+TICK)/b->sensitivity)) shallow = 1;
+    double delta = 0;
+    o->fit = step_fit(b, &delta);
+    /* Compare a small change with the 800 ms preceding the local
+     * reference. Reject the end of a bright excursion back to the same
+     * band and transient spikes with little support in the hold. */
+    unsigned old = 0;
+    while (old < b->used && b->time[old] < b->start-WB_HOLD-.5/b->hz) ++old;
+    if (old >= 2*n && delta <= 3*b->noise) {
+        double base = quant(b->value+old-2*n, 2*n, .5);
+        double after = o->reference - o->depth;
+        if (after >= base - b->noise && after + delta >= base + b->noise + TICK/2)
+            shallow = 1;
+        if (o->peak_speed*EDGE > delta + b->noise && o->fit > .5) shallow = 1;
+    }
+    /* A flat plateau with agreement between the short and long windows
+     * needs less of a speed advantage, but must still beat a fade. */
+    int flat = o->depth > o->margin && fabs(last-first) <= b->noise &&
+               (delta > o->margin || o->peak_speed*EDGE > o->margin+TICK);
+    double drift_speed = max2((b->noise + .75*TICK)/EDGE, o->min_speed);
+    double limit = .8 * min2(1, o->peak_speed / (flat ? 1.5*o->min_speed : 2*drift_speed));
+    if (flat && fabs(first - last) <= TICK/2 && delta >= 2*b->noise)
+        limit = max2(limit, 2./3.);
+    if (delta <= b->noise + TICK && last-first >= b->noise) shallow = 1;
+    if (shallow || o->peak_speed*EDGE < o->depth/2 || o->fit > limit) {
+        b->phase = ARMED;
+        b->guard = b->last + 2*EDGE;
+        return shallow ? WB_SHALLOW : WB_FADE;
+    }
+    /* Drop the approach from the room estimate too. Keep enough history
+     * to accept the next press when the guard ends. */
+    unsigned trim = (unsigned)(WB_HOLD*b->hz);
+    if (b->count > 2*trim) {
+        b->count -= trim;
+        b->head = (b->head + HISTORY - trim) % HISTORY;
+    }
+    b->phase = HELD;
+    b->covered = o->reference - o->depth;
+    b->lifted = 0;
+    wb_finished(b,b->last);
+    return WB_PRESS;
+}
+
+enum wb_event wb_feed(wb_button *b, double now, int dbm)
+{
+    if (!isfinite(now) || dbm >= 0 || dbm < -127 ||
+        (b->used && (now <= b->last || now - b->last >= 3.0/b->hz))) {
+        if (b->phase == HELD) { b->used = 0; return WB_NONE; }
+        int active = b->phase != LEARNING;
+        wb_reset(b);
+        return active ? WB_RESET : WB_NONE;
+    }
+    unsigned n = b->n;
+    struct wb_info *o = &b->out;
+    b->last = now;
+    if (b->used == 5*b->hz) {
+        --b->used;
+        memmove(b->time,b->time+1,b->used*sizeof(double));
+        memmove(b->value,b->value+1,b->used*sizeof(double));
+    }
+    b->time[b->used] = now;
+    b->value[b->used++] = dbm;
+    if (b->used < 2*n) return WB_NONE;
+    const double *end = b->value + b->used, *t = b->time + b->used;
+    o->level = quant(end-n,n,.5);
+    double before = quant(end-2*n,n,.5);
+    double dt = ((now-t[-1-(int)n]) + (t[-(int)n]-t[-2*(int)n]))*.5;
+    o->speed = (before-o->level)/dt;
+    if (b->phase == HELD) return release(b,before);
+    if (b->phase == PENDING) return pending(b);
+    enum wb_event event = WB_NONE;
+    if (b->phase == LEARNING && b->count >= 10*b->hz) {
+        b->phase = ARMED;
+        event = WB_READY;
+    }
+    if (b->phase == ARMED && now >= b->refresh) calibrate(b);
+    if (b->phase == ARMED && event == WB_NONE && now >= b->guard &&
+        o->speed >= o->min_speed && b->used >= n + 2*b->hz) {
+        /* Approaching the receiver can lower the whole signal. Require
+         * more speed during the approach, then trust a new steady level
+         * as soon as the preceding two one-second windows agree. */
+        double local = quant(end-4*n,3*n,.5);
+        double ref = min2(o->reference+TICK/2,max2(local,before));
+        double extra = max2(0,o->reference-local-b->noise)/(EDGE*b->sensitivity);
+        const double *prev = end-n-2*b->hz;
+        unsigned length = 2*b->hz;
+        double anchor = quant(prev,length,.5);
+        int stable = quant(prev,length,.75)-quant(prev,length,.25) <= b->noise &&
+                     fabs(quant(prev,b->hz,.5)-quant(prev+b->hz,b->hz,.5)) <= b->noise;
+        if (stable && fabs(anchor-o->reference) > 2*b->noise/b->sensitivity) extra = 0;
+        if (extra > 0) {
+            unsigned len = b->used-n;
+            if (quant(b->value,len,.9)-quant(b->value,len,.1) <= b->noise) extra = 0;
+        }
+        if (o->speed >= o->min_speed+extra && ref-o->level >= o->margin) {
+            unsigned i = b->used-n;
+            while (i < b->used && ref-b->value[i] < o->margin) ++i;
+            if (i < b->used && b->time[i] >= b->guard) {
+                o->min_speed += extra;
+                o->reference = max2(ref,min2(o->reference+b->noise,min2(local,before)));
+                b->bias = stable ? max2(0,min2(TICK,anchor-o->reference)) : 0;
+                o->fit = NAN;
+                o->peak_speed = o->speed;
+                b->start = b->time[i];
+                b->delta[0] = o->reference-o->level;
+                b->dips = 1;
+                b->phase = PENDING;
+                b->refresh = 0;
+                return WB_BEGIN;
+            }
+        }
+    }
+    b->room[b->head].level = (float)o->level;
+    b->room[b->head].fall = (float)(o->speed*EDGE);
+    b->head = (b->head+1)%HISTORY;
+    if (b->count < 24*b->hz) ++b->count;
+    return event;
+}
