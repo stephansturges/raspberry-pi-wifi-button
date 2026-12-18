@@ -1,6 +1,6 @@
 # Raspberry Pi Wi-Fi Button
 
-[![Cover the Raspberry Pi to change the station. Play the interactive demo.](docs/assets/share.jpg)](https://stephansturges.github.io/raspberry-pi-wifi-button/)
+[![Cover the Raspberry Pi to change the station. Train a tiny AI in your browser.](docs/assets/share-ai.jpg)](https://stephansturges.github.io/raspberry-pi-wifi-button/)
 
 **What if the button was already in the box?** Cover the antenna end of
 your Raspberry Pi for two seconds. My internet radio goes *ding, ding* and
@@ -8,6 +8,7 @@ changes station. Your Pi can run any local action you choose.
 
 [Play the radio](https://stephansturges.github.io/raspberry-pi-wifi-button/) ·
 [Train a tiny AI in your browser](https://stephansturges.github.io/raspberry-pi-wifi-button/#ai) ·
+[See the recordings compared](https://stephansturges.github.io/raspberry-pi-wifi-button/#results) ·
 [See the Pi Zero 2 W benchmark](#benchmark)
 
 A hand can cause a sudden dip in the signal strength of your existing Wi-Fi
@@ -190,12 +191,26 @@ python3 benchmark.py ./wifi-button-40 --mode ai --model fast.model --sensitivity
 
 ### Does training help?
 
-On one busy-room recording, training on the first ten minutes and restarting
-both modes on the remaining twenty gave nine accidental Classic presses
-and zero AI presses at 2×. These were development recordings from one
-radio. Another sampling phase still produced a false press. The first
-live AI version also missed repeated light covers, which led to the local
-reference check above. Expect to tune it for your case and your room.
+In [three hands-off replays](https://stephansturges.github.io/raspberry-pi-wifi-button/#results)
+from one Pi Zero 2 W, Local AI made fewer mistakes on two and tied on the
+third. Nobody touched the Pi, so every press was a mistake.
+
+| Recording | Classic at 2× | Local AI at 2× |
+| --- | ---: | ---: |
+| Busy room, 20 min | 9 | 0 |
+| Later that day, 15 min | 1 | 0 |
+| Nobody nearby, 8 min | 0 | 0 |
+
+We trained once on the first ten minutes of the busy room (eight useful
+dips). We replayed the remaining twenty minutes and two other recordings
+with that same profile, starting both modes fresh each time at 20 Hz.
+These clips informed development. They can't tell us how often the button
+will work in another room.
+
+With a full 30-minute profile, another sampling phase of an overlapping
+recording still produced a false press. The first live AI version missed
+repeated light covers, which led to the local reference check above.
+Both covers in our final live check changed the station.
 
 ## Use the output
 

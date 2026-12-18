@@ -317,3 +317,44 @@ footer .link { font-size:16px; border-bottom:0 }
 @media (max-width:1020px) { nav a[href="#benchmark"] { display:none } }
 @media (max-width:500px) { .lab-box { padding:18px } .ribbon { gap:2px; height:78px } .lab .story .fineprint { font-size:14px } }
 @media (prefers-reduced-motion:reduce) { .scanning i { animation:none } }
+
+/* The radio's two-colour display compares the same hands-off recordings. */
+#results { color:#faf9f4; background:radial-gradient(ellipse at 12% 65%,#39243e,transparent 58%),#211c2c }
+.field { display:grid; grid-template-columns:45% 50%; justify-content:space-between; gap:5%; align-items:start; padding-block:clamp(64px,6.2vw,98px) }
+.field .eyebrow,.evidence td { color:#ffa1b8 }
+.field h2 { font-size:clamp(42px,4.35vw,64px) }
+.readout { display:flex; align-items:center; gap:.2em; font:800 clamp(96px,10.8vw,156px)/1 'Inter Tight',sans-serif; letter-spacing:-.05em; margin:.05em 0 .14em -.035em; color:#ff85a6 }
+.readout span+svg { width:.65em; fill:none; stroke:#fff9f3; stroke-width:9; stroke-linecap:round; stroke-linejoin:round }
+.readout span:last-child,.evidence td:last-child,.field-link,.field summary { color:#a0f4dd }
+@supports (background-clip:text) {
+  .readout span { background:radial-gradient(circle,currentColor 52%,transparent 57%) center / .049em .049em; background-clip:text; -webkit-text-fill-color:transparent; padding-right:.035em }
+}
+.field p:not(.eyebrow) { font-size:clamp(18px,1.51vw,22px); max-width:23em; text-wrap:pretty; color:#eee8f5 }
+.evidence table { width:100%; text-align:left; border-collapse:collapse; font-size:clamp(17px,1.4vw,21px) }
+.evidence caption { text-align:left; font-size:1.04em; font-weight:645; margin-bottom:18px }
+.evidence td,.evidence th { padding:12px 0; border-bottom:1px solid #ffffff32; font-weight:550 }
+.evidence td,.evidence th:not(:first-child) { width:20%; text-align:center }
+.evidence td { font:500 1.15em/1.35 var(--mono) }
+.evidence small,.evidence thead th { font-size:.8em; color:#cec3db }
+.evidence small { margin-left:.5em; white-space:nowrap; font-weight:490 }
+.field .evidence p { font-size:clamp(16px,1.25vw,19px); color:#ddd6e6; margin-top:1.15em; max-width:34em }
+.field summary,.field-link { cursor:pointer; font-size:16px; font-weight:600; margin-top:16px; width:fit-content }
+.field-link { display:block; font-size:15px }
+.field summary:hover,.field-link:hover { text-decoration:underline; text-underline-offset:4px }
+#how { border:0 }
+@media (max-width:1120px) { nav { gap:22px; margin-right:0 } }
+@media (max-width:890px) { nav a[href="#how"] { display:none } }
+@media (max-width:820px) {
+  .field { grid-template-columns:1fr; gap:32px; padding-block:58px }
+  .field p:not(.eyebrow) { max-width:none }
+  .readout { font-size:clamp(87px,24vw,133px) }
+}
+@media (max-width:480px) {
+  .field h2 { font-size:10.4vw }
+  .evidence table { font-size:16px }
+  .evidence th:not(:first-child),.evidence td { width:22% }
+  .evidence small { display:block; margin:1px 0 0 }
+  .requirements b { margin-inline:2px }
+  .field-link { font-size:14px }
+}
+@media (forced-colors:active),print { .readout span { -webkit-text-fill-color:currentColor; background:none } }

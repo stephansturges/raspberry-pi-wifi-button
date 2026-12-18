@@ -4,19 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#faf9f4">
-  <title>Wi-Fi Button · Turn your Raspberry Pi into a button</title>
-  <meta name="description" content="Cover a Raspberry Pi with your hand and run a local action. Try the hand gesture and train a tiny AI on simulated Wi-Fi. All in C, with no extra hardware.">
+  <title>Wi-Fi Button · Train a tiny AI on your Raspberry Pi</title>
+  <meta name="description" content="Cover your Raspberry Pi to change the music. Train a tiny AI to ignore people walking past. Try it in your browser and see how it did on 43 minutes of real Wi-Fi signals.">
   <link rel="canonical" href="https://stephansturges.github.io/raspberry-pi-wifi-button/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Your Wi-Fi is a button.">
-  <meta property="og:description" content="Cover a Pi for two seconds to change the music. Train a tiny AI right here in your browser.">
-  <meta property="og:image" content="https://stephansturges.github.io/raspberry-pi-wifi-button/assets/share.jpg">
+  <meta property="og:url" content="https://stephansturges.github.io/raspberry-pi-wifi-button/">
+  <meta property="og:title" content="Your Wi-Fi is a button. Train a tiny AI on a Raspberry Pi.">
+  <meta property="og:description" content="Cover a Raspberry Pi to change the music. Train a tiny AI to ignore people walking past. Try both in your browser.">
+  <meta property="og:image" content="https://stephansturges.github.io/raspberry-pi-wifi-button/assets/share-ai.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="An illustrated hand hovering above a Raspberry Pi in a red case.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/button.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/inter-tight-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/inter-tight-italic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=ai1">
+  <link rel="stylesheet" href="style.css?v=ai2">
   <script defer src="app.js?v=ai1"></script>
 </head>
 <body id="top">
@@ -28,20 +31,20 @@
   </svg>
   <header class="frame">
     <a class="brand" href="#top"><img src="assets/button.svg" alt="" width="40" height="40">Wi-Fi Button</a>
-    <nav aria-label="Page"><a href="#how">How it works</a><a href="#ai">Train an AI</a><a href="#benchmark">Benchmarks</a><a href="#install">Install</a></nav>
+    <nav aria-label="Page"><a href="#results">Results</a><a href="#how">How it works</a><a href="#ai">Train the AI</a><a href="#benchmark">Benchmarks</a><a href="#install">Install</a></nav>
     <a class="github" href="https://github.com/stephansturges/raspberry-pi-wifi-button">GitHub <svg class="icon"><use href="#arrow"/></svg></a>
   </header>
   <main>
     <section class="frame hero" aria-labelledby="headline">
       <div class="intro">
-        <p class="eyebrow"><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Raspberry Pi · Tiny local AI</p>
+        <p class="eyebrow"><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Raspberry Pi · On-device AI</p>
         <h1 id="headline">Your Wi-Fi<br>is a <em>button.</em></h1>
-        <p class="lead">Cover your Raspberry Pi for two seconds. <i>Ding, ding.</i> The radio changes station.</p>
+        <p class="lead">Cover your Pi for two seconds. <i>Ding, ding.</i> New station. A tiny AI learns to ignore people walking past.</p>
         <div class="actions">
-          <a class="primary" href="#install">Get started <svg class="icon"><use href="#down"/></svg></a>
+          <a class="primary" href="#ai">Train the AI <svg class="icon"><use href="#down"/></svg></a>
           <button id="play" class="listen" type="button" hidden><span class="play-icon"><svg class="icon"><use href="#sound"/></svg></span><span id="play-text">Play demo</span></button>
         </div>
-        <p class="requirements">No extra hardware <b>·</b> C11 <b>·</b> MIT license</p>
+        <p class="requirements">No extra hardware <b>·</b> 380-byte profile <b>·</b> <a class="under" href="#install">Install</a></p>
       </div>
       <figure class="instrument" id="instrument">
         <button id="touch" type="button" disabled aria-label="Play the two-second cover demo with sound and change the illustrated radio station">
@@ -61,6 +64,35 @@
         </figcaption>
         <noscript><p class="fallback">A two-second cover would switch this radio from classical to jazz.</p></noscript>
       </figure>
+    </section>
+    <section id="results" aria-labelledby="results-title">
+      <div class="frame field">
+        <div>
+          <p class="eyebrow">On our radio · Pi Zero 2 W</p>
+          <h2 id="results-title">False presses</h2>
+          <div class="readout" aria-label="10 with Classic, zero with local AI" role="img">
+            <span>10</span><svg viewBox="0 0 100 66" aria-hidden="true"><path d="M5 33h88M66 6l27 27-27 27"/></svg><span>0</span>
+          </div>
+          <p>We replayed 43 minutes of real Wi-Fi readings. Nobody touched the Pi. Local AI beat Classic on two recordings and tied on the third.</p>
+        </div>
+        <div class="evidence">
+          <table>
+            <caption>Accidental presses at the same 2× sensitivity</caption>
+            <thead><tr><th scope="col">Hands-off replay</th><th scope="col">Classic</th><th scope="col">Local AI</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Busy room <small>20 min</small></th><td>9</td><td>0</td></tr>
+              <tr><th scope="row">Later that day <small>15 min</small></th><td>1</td><td>0</td></tr>
+              <tr><th scope="row">Nobody nearby <small>8 min</small></th><td>0</td><td>0</td></tr>
+            </tbody>
+          </table>
+          <p>These recordings helped us build the filter. In a separate replay, shifting the samples by 25 milliseconds let one false press through. Both deliberate covers changed the station in our final live test.</p>
+          <details>
+            <summary>How we tested it</summary>
+            <p>We trained on the first 10 minutes of a half-hour recording. That gave us eight useful dips. We kept that profile and started both modes fresh at 20 readings per second for each replay. The first row uses the remaining 20 minutes.</p>
+            <p>For the timing check, we trained on the full half hour. We took every other reading from a second, overlapping recording. Starting on odd readings gave one false press. Starting on even readings gave zero. We used the full profile for the two live covers.</p>
+          </details>
+        </div>
+      </div>
     </section>
     <section class="frame story" id="how">
       <div class="explain">
@@ -103,12 +135,13 @@
         <div>
           <p class="eyebrow">02 / On-device AI</p>
           <h2>Teach it<br>your <em>room.</em></h2>
-          <p>People walking by. A door swinging shut. Let your Pi learn what the room does when nobody is pressing the button.</p>
-          <p>It trains right on the Pi. Seven clues about each dip, eight numbers in the model. The whole profile fits in 380 bytes.</p>
+          <p>Walk around. Open a door. Leave the Pi untouched. It learns what everyday movement looks like in your Wi-Fi signal.</p>
+          <p>How fast did the signal drop? Did it stay low? A tiny linear model weighs seven clues from four seconds of Wi-Fi. It learns from your room and built-in examples of hand covers. If the score looks like background movement, it blocks the press.</p>
+          <p>Training runs in C on the Pi. The whole profile fits in <strong>380&nbsp;bytes</strong>.</p>
           <a class="link" id="ai-install" href="#install">Set up AI on my Pi <svg class="icon"><use href="#down"/></svg></a>
         </div>
         <div class="lab-box">
-          <div class="lab-top"><span>Signal lab</span><span class="live" id="lab-count">2× sensitivity</span></div>
+          <div class="lab-top"><span>Simulated room</span><span class="live" id="lab-count">2× sensitivity</span></div>
           <div class="ribbon" id="ribbon" aria-hidden="true"></div>
           <table class="scorecard">
             <caption>Presses on a simulated signal</caption>
@@ -118,8 +151,9 @@
               <tr><th scope="row">1 hand cover</th><td id="plain-hand">–</td><td id="ai-hand">–</td></tr>
             </tbody>
           </table>
-          <button type="button" class="fit" id="fit" disabled><svg class="icon"><use href="#arrow"/></svg><span>Train the demo</span></button>
-          <p class="fineprint" id="lab-result" aria-live="polite">Train the real C model on a simulated room, then see which dips it ignores. Everything runs in this tab.</p>
+          <button type="button" class="fit" id="fit" disabled><svg class="icon"><use href="#arrow"/></svg><span>Train in my browser</span></button>
+          <p class="fineprint" id="lab-result" aria-live="polite">Run the real C trainer on simulated Wi-Fi. Can it ignore a walk past and still catch the hand?</p>
+          <a class="field-link" href="#results">Compare with our real radio ↑</a>
           <noscript>Enable JavaScript to run the experiment.</noscript>
         </div>
       </section>
