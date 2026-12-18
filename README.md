@@ -2,170 +2,223 @@
 
 [![Cover the Raspberry Pi to change the station. Play the interactive demo.](docs/assets/share.jpg)](https://stephansturges.github.io/raspberry-pi-wifi-button/)
 
-**What if the button was already in the box?** Put your hand over a Raspberry
-Pi for two seconds and run a local action. I built this to change stations on
-a little internet radio. Two dings and the quartet gives way to jazz.
+**What if the button was already in the box?** Cover the antenna end of
+your Raspberry Pi for two seconds. My internet radio goes *ding, ding* and
+changes station. Your Pi can run any local action you choose.
 
-A hand near the antenna can change the strength of the Pi’s Wi-Fi signal.
-This tiny C11 library looks for the sudden, sustained dip of a cover.
-A small logistic classifier helps it reject changes caused by movement.
-The Linux command prints one line, `press`, for each accepted gesture.
-Connect that output to anything you like. No GPIO wiring, extra sensor,
-firmware patch, training recording or phone required.
+[Play the radio](https://stephansturges.github.io/raspberry-pi-wifi-button/) ·
+[Train a tiny AI in your browser](https://stephansturges.github.io/raspberry-pi-wifi-button/#ai) ·
+[See the Pi Zero 2 W benchmark](#benchmark)
 
-Tested on a Raspberry Pi Zero 2 W running 64-bit Linux while streaming radio.
-This is experimental. The enclosure, antenna position, access point and
-driver matter. Movement can look like a press. Stick to reversible actions.
+A hand can cause a sudden dip in the signal strength of your existing Wi-Fi
+connection. This C11 program listens for that dip. No GPIO wiring, extra
+sensors, firmware patches or cloud service. The command prints `press`.
+You supply the action.
 
-[Play the radio demo](https://stephansturges.github.io/raspberry-pi-wifi-button/) · [Adjust sensitivity](#tune-the-feel) · [Pi Zero 2 W benchmark](#benchmark)
+* **Classic** starts with a short automatic calibration. This is the original
+  [rule-based detector](https://github.com/stephansturges/raspberry-pi-wifi-button/tree/d223e4a).
+  Start here if a firm cover works well.
+* **Local AI** learns what movement around *your* Pi looks like so you can
+  try a lighter touch. You collect hands-off examples. The Pi trains and
+  runs a tiny time-series classifier in C. You can switch back at any time.
+
+This is an experiment. A person walking past can look just like a hand.
+Very light or repeated covers can be missed. Use reversible actions and
+try it with people moving around before wiring it to anything important.
 
 ## Try it on a Pi
 
-With the Pi connected to Wi-Fi, build with Git, a C11 compiler, Make and Linux
-development headers. Run as a normal user.
+Connect to Wi-Fi. With Git, Make, a C11 compiler and Linux development
+headers installed, run as a normal user in a writable directory.
 
 ```sh
 git clone https://github.com/stephansturges/raspberry-pi-wifi-button.git
 cd raspberry-pi-wifi-button
 make
-./wifi-button --sensitivity 1 wlan0
+./wifi-button
 ```
 
-Leave the lid clear for about 11 seconds until you see `Ready`. Bring your
-hand down quickly and hold it over the antenna end of the case for about
-two seconds. Lift after `press`. The button needs both a clear lift and five
-seconds before another press. Stop with Ctrl-C.
+In a terminal, choose **Classic**, **AI** or **Train**, then enter one
+sensitivity number. Press Enter twice to start Classic at 1×. When you
+see `Ready` after about 11 seconds, cover the case quickly, hold for two
+seconds, then lift. Look for one `press`. The button waits for a lift and
+at least five seconds before accepting another cover. Stop with Ctrl-C.
 
-The default interface is `wlan0`. Supply the name of the connected client
-interface if different. The Linux reader uses the Wireless Extensions
-`SIOCGIWAP` and `SIOCGIWSTATS` read operations. It requires a valid dBm
-reading. A disconnected or unsupported interface produces no presses.
-If it never becomes ready, check the interface, association and driver.
-Some drivers refresh their signal estimate slowly, especially on an idle
-connection. Twenty reads per second does not guarantee twenty new estimates.
-
-## Tune the feel
-
-Start at the default 1×. If a smaller hand has trouble, try 2×. For a busy
-hallway, try 0.75×. You can use any factor from 0.5 to 2.
+For scripts, select a mode directly. Piping the output skips the menu.
+The default mode is Classic and the default interface is `wlan0`.
 
 ```sh
-./wifi-button --sensitivity 2 wlan0
+./wifi-button --mode classic --sensitivity 1 wlan0
 ```
 
-The number adjusts the size and speed of the drop the filter needs relative
-to the noise it measures. It also adjusts how much evidence the classifier
-needs. Above 1× the button can pick out a second, sharper drop while you’re
-walking up to the box. The two-second hold, release check and five-second
-guard stay the same. A floor just above a single signal tick protects against
-rounding noise, so 2× does not guarantee that half a hand will work.
-Try several covers and a few walk-bys before connecting an action.
-
-The radio animation shows one use of the button. The standalone command
-prints the event. You supply the action, sound or radio controls.
-
-## Use the output
-
-Only presses go to stdout. Status goes to stderr. To observe events with
-timestamps, run the following command.
+## Train on your room
 
 ```sh
-./wifi-button | while read -r event; do
-    printf '%s %s\n' "$(date +%T)" "$event"
-done
+./wifi-button --mode ai --sensitivity 2 wlan0
 ```
 
-The program sends no probes, changes no network settings and saves no
-readings. The sampler uses the current access point identifier in memory
-to notice roaming. It never writes the identifier to output.
+In an interactive terminal, the first run guides you through training.
+Leave the Pi in its usual spot doing its usual work, such as streaming music.
 
-## What adapts
+1. Press Enter to start. **Leave the case uncovered.** Walk past, approach,
+   stand close and move away. Let other people move around normally.
+2. Watch the sample count and useful dips. These are movements that lasted
+   long enough to resemble a button press. Quiet time alone may produce none.
+3. Press Enter to finish whenever you like. If you have enough examples, AI
+   starts listening. Otherwise your progress is saved. Add more movement or
+   choose a lower sensitivity.
 
-* Two adjacent 400 ms windows measure how fast the signal is falling.
-  A rolling history of up to 24 seconds estimates the room level and
-  ordinary downward movement. The most recent two seconds stay outside
-  that estimate so a hand does not set its own threshold.
-* The two seconds just before a change supply a closer reference. Once
-  that level settles, the filter can accept a small additional dip even
-  when someone is standing beside the box.
-* After two seconds, the filter compares a sudden step or a short settling
-  movement with a gradual fade. It checks for slow changes that level off
-  partway through the hold. If an approach started the timer too early,
-  at higher sensitivity it can try one later edge from the same readings.
-  That edge still needs a full two seconds of its own.
-* If the signal keeps dipping and bouncing back, the filter asks for
-  stronger evidence. This effect fades over about 12 seconds. A successful
-  press adds nothing to the activity estimate. To release the button the
-  signal must recover from the measured covered level.
-* There is no absolute trigger level in dBm. The reader retries while
-  disconnected. Startup and access point changes start a fresh calibration.
-  An interruption cancels an unconfirmed press. A confirmed hold stays
-  latched across a sampling gap, so reconnecting alone cannot press again.
+The model lives in `wifi-button.model` in the current directory. Each training
+session adds to it. Use a different `--model FILE` for another room, sample
+rate or fresh start. Use the same path for training and listening. One writer
+at a time. Stop any other action listener while training and restart it to
+load the updated model. Training itself never emits a press.
 
-### What the model learned
+### Tune the feel
 
-Two dips of the same size can mean different things. A hand may leave the
-signal in a distinct new range. In a busy room the signal might already
-have visited that range several times in the last few seconds.
+Use any sensitivity from **0.5 to 2**. Higher values accept weaker evidence
+and need more examples of ordinary movement in AI mode. These minimums are
+practical starting points. They do not guarantee accuracy.
 
-The [C filter](wifi_button.c) scores five clues at the end of a possible
-press. How far apart are the readings before and near the end of the hold?
-Is the middle unusually weak for this room? How much time has the link
-spent in other rejected dips? Does a step fit better than a fade? Did the
-signal settle or bounce back? The model can veto a candidate. It can’t
-skip the timing, motion or release checks.
+| Sensitivity | Minimum useful AI dips | Suggested hands-off recording |
+| --- | ---: | --- |
+| 0.5–1× | 2 | A few minutes |
+| Above 1–1.5× | 4 | Around 10 minutes |
+| Above 1.5–2× | 8 | 30 minutes or longer |
 
-I fitted the weights offline using regularized logistic regression on 19
-cover examples from seven sessions and 23 background dips from four more.
-I kept only candidates that looked more like a step than a fade, so the
-model would learn from the mistakes that survive the first check.
-That’s a small experiment on one radio. The weights stay fixed on the Pi.
-The signal level, noise and recent activity adjust as you use it.
-There’s no model download, training step or machine learning runtime.
-Movement can still mimic a hand, especially when it blocks the same path
-to the access point.
+There is no recording time limit. Try multiple sessions at different times
+of day. More varied movement can help, though a larger set can also teach
+the model to reject real touches. Try a walk-by and several light covers.
+If it fires on its own, turn the sensitivity down or train on that activity.
+If you accidentally trained on hand covers, start a new profile.
+
+### Record now, listen later
+
+```sh
+# Add as much hands-off data as you like. Enter ends an interactive session.
+./wifi-button --train --sensitivity 2
+
+# Or add a timed half hour. Ctrl-C finishes the capture early.
+./wifi-button --train --seconds 1800 --sensitivity 2
+
+# Use the saved model, or switch back without deleting it.
+./wifi-button --mode ai --sensitivity 2
+./wifi-button --mode classic
+```
+
+The terminal shows valid samples, useful dips and a countdown for timed
+sessions. Open-ended sessions estimate time to the minimum after two new
+useful dips. The estimate changes as people move. Keep recording past the
+minimum if you like. An incomplete profile returns status 2. A missing,
+damaged or incompatible profile cannot silently activate another detector.
+
+At 20 Hz a half hour provides about 36,000 readings. The Pi updates its
+training statistics as they arrive, so stopping a long session still takes
+only a small, fixed-size calculation. Replaying a saved file takes longer
+as its sample count grows. The terminal estimates remaining time for a
+regular file and reports actual processing and fit times at the end.
+
+## How it works
+
+Both modes compare adjacent 400 ms windows against up to 24 seconds of
+recent signal history. The latest two seconds stay outside the baseline.
+The detector checks the speed of the drop, compares a step with a gradual
+fade and waits for a full hold. There is no absolute trigger level in dBm.
+
+Classic adjusts the required depth and speed. AI starts with sensitive
+candidate detection, then applies the sensitivity dial to a learned score.
+It can give a sharper second drop during an approach its own full hold.
+After release, a clean repeat can use the level just before that touch
+while the previous one is still in the history.
+
+### Inside the tiny model
+
+The [filter](wifi_button.c) turns four seconds of readings into twenty
+200 ms medians. Seven features describe separation before and after the
+drop, how unusual the low is, recent activity, step versus drift, settling,
+a late fall and the approach. AI can veto a candidate. It cannot skip the
+hold, release or cooldown.
+
+The [trainer](wifi_model.c) combines local negative examples with a few
+idealized cover and background patterns. It fits a class-balanced,
+regularized linear classifier with nonnegative slopes and a bias. This is
+why you can teach it with background movement alone. It uses no downloaded
+weights, Python or ML runtime. The eight coefficients stay fixed between
+training sessions. The short-term signal estimates keep adapting.
+
+Training keeps sums of products of the features, so it can extend the fit
+without storing a trace. The profile on the tested Pi is **380 bytes**,
+including those statistics, the fitted weights and a checksum. The file
+is private by default and intended for the same machine. The listener
+never writes readings or access point identifiers. It makes no network
+probes and changes no Wi-Fi settings.
 
 ## Benchmark
 
-**About 0.59% of one CPU core** at the default 20 Hz on a Raspberry Pi
-Zero 2 W Rev 1.0, while it streamed internet radio over Wi-Fi.
+Measured on a Raspberry Pi Zero 2 W Rev 1.0, 64-bit Linux 6.12.47, GCC
+12.2, `-O2`, while streaming internet radio. Training from 36,001 saved
+readings at 20 Hz took **0.47 seconds** including replay. The final fit
+and save took **0.3 ms** for the measured 26 useful dips.
 
-| Standalone command | CPU, one core | Private memory | Resident memory¹ | Filter state |
-| --- | ---: | ---: | ---: | ---: |
-| 20 Hz, default | 0.594% | 104 KiB | 1,216 KiB | 2,880 bytes |
-| 40 Hz, optional | 1.135% | 108 KiB | 1,212–1,220 KiB | 5,536 bytes |
+| Mode | CPU, one core | Private memory | Resident memory |
+| --- | ---: | ---: | ---: |
+| Classic 1× · 20 Hz | 0.577% | 88 KiB | 1,424 KiB |
+| Local AI 2× · 20 Hz | 0.571% | 128 KiB | 1,432 KiB |
+| Classic 1× · 40 Hz | 1.077% | 92 KiB | 1,432 KiB |
+| Local AI 2× · 40 Hz | 1.129% | 132 KiB | 1,436 KiB |
 
-¹ Resident memory includes shared pages. Filter state is the size of one
-C object within the process. It fell from 5,976 to 2,880 bytes at 20 Hz
-by storing whole signal readings as bytes and quantizing the history.
-The 40 Hz build fits in less space than the original 20 Hz filter.
+Four independent listeners sampled the same link concurrently for 90 s
+each after `Ready`. No presses occurred in the four measurement runs.
+Filter state occupies 2,976 bytes at 20 Hz and 5,632 at 40 Hz.
+The figures include Wi-Fi reads. CPU comes from each
+process’s Linux scheduler time, memory from `smaps_rollup`. Resident memory
+includes shared pages. Small differences between runs are normal. The radio,
+action handlers and benchmark script are separate. Electrical power in watts
+was not measured. More reads can return the same driver estimate.
 
-**Method.** 64-bit Linux 6.12.47, GCC 12.2, `-O2`, default 1× sensitivity.
-Each run started a fresh process, waited for `Ready`, then measured 90 s.
-The order was 20, 40, 40, 20 Hz. The four CPU times were 0.5247, 1.0015,
-1.0416 and 0.5442 seconds. No presses occurred in the benchmark processes.
-The table reports mean CPU time divided by wall time, plus end-of-run
-memory from Linux `smaps_rollup`. It includes the command's Wi-Fi reads.
-The separate radio controller, player, diagnostic reader and action
-handlers are outside the measured process. Electrical power in watts was
-not measured.
-
-The extra reads can capture short changes, depending on how quickly the
-driver updates its estimate. They also cost CPU. Try 20 Hz first.
-To reproduce on Linux, optionally use Python 3.8+ for the measurement
-script. It runs the command without connecting an action.
+To reproduce, use Python 3.8+ for the optional measurement script. Train
+once per sample rate if testing AI. The script runs no actions.
 
 ```sh
 make wifi-button wifi-button-40
 python3 benchmark.py ./wifi-button
+python3 benchmark.py ./wifi-button --mode ai --sensitivity 2
 python3 benchmark.py ./wifi-button-40
+./wifi-button-40 --train --model fast.model --sensitivity 2
+python3 benchmark.py ./wifi-button-40 --mode ai --model fast.model --sensitivity 2
 ```
+
+### Does training help?
+
+On one busy-room recording, training on the first ten minutes and restarting
+both modes on the remaining twenty gave nine accidental Classic presses
+and zero AI presses at 2×. These were development recordings from one
+radio. Another sampling phase still produced a false press. The first
+live AI version also missed repeated light covers, which led to the local
+reference check above. Expect to tune it for your case and your room.
+
+## Use the output
+
+Only presses go to stdout. Status and training progress go to stderr.
+
+```sh
+./wifi-button --mode classic | while read -r event; do
+    printf '%s %s\n' "$(date +%T)" "$event"
+done
+```
+
+The Linux reader uses Wireless Extensions `SIOCGIWAP` and `SIOCGIWSTATS`.
+It needs a connected client link and a driver reporting valid dBm readings.
+It keeps trying through a disconnect. A change of access point restarts
+calibration. An interrupted, unconfirmed hold is cancelled. A confirmed
+hold stays latched across a sampling gap. If you never see `Ready`, check
+the interface name, association and driver.
 
 ## Replay a signal
 
-On Linux, `./wifi-button --replay` reads one pair per line from stdin.
-Use increasing timestamps in seconds and integer dBm, sampled at 20 Hz.
-Use zero for a missing reading. This example should print one press.
+On Linux, use increasing seconds and integer dBm, one pair per line from
+stdin at the build rate. Use zero for a missing reading. This Classic
+example should print one press.
 
 ```sh
 awk 'BEGIN {
@@ -174,41 +227,42 @@ awk 'BEGIN {
 }' | ./wifi-button --replay
 ```
 
+To learn from a hands-off file, use `./wifi-button --train --replay < room.txt`.
+Check a separate recording with `./wifi-button --mode ai --replay < test.txt`.
+Match sensitivity and profile path when comparing runs.
+
 ## Embed it
 
-[The portable C11 filter](wifi_button.h) requires only `wifi_button.c` and
-the C math library. It allocates one fixed-size object per link at startup
-and does no heap allocation per reading. On the tested 64-bit Pi the object
-occupies 2,880 bytes in the default build. Query `wb_bytes()` for the size on your platform.
+[The portable detector](wifi_button.h) needs `wifi_button.c` and the C math
+library. Allocate once with `wb_create(hz)` at 5, 10 or 20 Hz. For 40 Hz,
+compile all translation units with `-DWB_HZ=40`. Call `wb_set_sensitivity`
+before sampling. Use `wb_bytes()` to check the state size. No allocations
+are needed per reading.
 
-For your own signal source, create a button with `wb_create(hz)` at 5, 10
-or 20 Hz. For 40 Hz, compile all translation units with `-DWB_HZ=40`. Optionally call `wb_set_sensitivity(button, 2.0)` before the first
-sample. Feed `wb_feed(button, monotonic_seconds, dbm)` at that cadence.
-Call `wb_reset` on an access point change. Use only `WB_PRESS` to trigger
-actions. Free the object with `wb_destroy`.
+For AI, also compile [wifi_model.c](wifi_model.c). Attach a zero-initialized
+`struct wb_training` via `wb_start_training`, feed the background, then
+call `wb_fit`. Attach the model to a fresh button with `wb_set_model`.
+Check each return value. The training object must outlive the training
+button. The listening button copies the model. See [main.c](main.c) for
+saving, loading and extending local profiles.
 
-For a Linux client link, `make` also builds `libwifi_button.so`.
-[The sampler](wifi_linux.h) uses a single socket and a monotonic timer.
-Create the button at `WB_HZ`, open the link with `wb_radio_open` and call
-`wb_wait(button, radio, WB_HZ)` in a loop. The call returns on an event or
-after at most one second of ordinary sampling. Close the link with
-`wb_radio_close`. See [main.c](main.c) for a complete example.
+Call `wb_feed(button, monotonic_seconds, dbm)` at the selected cadence and
+`wb_reset` on roaming. Act only on `WB_PRESS`. For slow actions, call
+`wb_busy` at the press, keep sampling, then call `wb_finished(button, now)`
+on completion. This starts the five-second guard when the action finishes.
+Use the same clock, one owning thread per button, and `wb_destroy` to free it.
 
-If switching a device takes time, call `wb_busy(button)` on the press,
-keep sampling while it switches and call `wb_finished(button, now)` when
-the action finishes or fails. Use the same monotonic clock. The five-second
-guard then starts at completion. Use a single owning thread for all calls
-on a given button.
+On Linux, `make` also builds `libwifi_button.so`. Use the [Linux reader](wifi_linux.h)
+with a button at `WB_HZ`, `wb_radio_open`, `wb_wait` and `wb_radio_close`.
 
 ## Website
 
-The static site is in [docs](docs). Its interactive signal plot feeds
-synthetic readings through a WebAssembly build of the C filter. Run
-`make demo` with Zig 0.14.1 to rebuild it, then serve `docs` over HTTP.
-The radio animation and its two notes work locally in the browser.
+[GitHub Pages](docs) runs the C filter and trainer on simulated signals.
+The interactive lab trains a fresh model inside the browser. The hand
+animation and double chime are local too. Use `make demo` with Zig 0.14.1
+to rebuild the WebAssembly asset, then serve `docs` over HTTP.
 
 ## License
 
-[MIT](LICENSE) © 2026 Stephan Sturges. The site bundles Inter Tight and
-IBM Plex Mono under the [SIL Open Font License](docs/assets/fonts).
-See [notices](docs/assets/NOTICE.txt) for the WebAssembly runtime components.
+[MIT](LICENSE) © 2026 Stephan Sturges. The bundled fonts use the
+[SIL Open Font License](docs/assets/fonts). See [runtime notices](docs/assets/NOTICE.txt).

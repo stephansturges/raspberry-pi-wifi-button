@@ -24,12 +24,20 @@ struct wb_button {
      * arrays so alignment doesn't cost a byte per historical sample. */
     int16_t level4[HISTORY];
     uint8_t fall[HISTORY];
-    double last, refresh, guard, start, noise, last_short, short_depth, bias;
+    double last, refresh, guard, start, last_press, noise, last_short, short_depth, bias;
     double sensitivity, covered, weak, activity;
+    struct wb_model model;
+    struct wb_training *training;
 };
 
 static double min2(double a, double b) { return a < b ? a : b; }
 static double max2(double a, double b) { return a > b ? a : b; }
+static int ai(const wb_button *b) { return b->model.examples || b->training; }
+
+/* Collect and score the same candidates at every AI setting. Changing
+ * the dial moves the decision boundary without changing the inputs the
+ * model learned from. Classic keeps its original amplitude/speed dial. */
+static double gain(const wb_button *b) { return ai(b) ? 2 : b->sensitivity; }
 
 /* Tiny windows. No heap allocations while sampling. */
 static double quant(const double *x, unsigned n, double q)
@@ -103,8 +111,8 @@ static void calibrate(wb_button *b)
     /* Gain scales the relative amplitude and slope thresholds. Stay above
      * a single integer RSSI tick, since ordinary rounding often produces
      * a persistent one-tick step. It cannot reliably indicate a gesture. */
-    b->out.margin = max2(TICK*1.25, (b->noise + TICK/2) / b->sensitivity);
-    b->out.min_speed = max2(TICK*1.25, (max2(b->noise+TICK/2,fast) + TICK/4) / b->sensitivity) / EDGE;
+    b->out.margin = max2(TICK*1.25, (b->noise + TICK/2) / gain(b));
+    b->out.min_speed = max2(TICK*1.25, (max2(b->noise+TICK/2,fast) + TICK/4) / gain(b)) / EDGE;
     b->refresh = b->last + EDGE/2 - .5/b->hz;
 }
 
@@ -146,20 +154,33 @@ static int smooth_fade(const double *y, double noise)
 }
 
 struct shape {
-    double gap, novelty, settling;
+    double gap, novelty, settling, slip, approach, local;
 };
 
-/* A regularized logistic model fitted offline. The sign of the logit
- * is enough, so we need no exponential or ML runtime. Clip each input
- * to keep a single large change from dominating. Never use this score
- * on its own: a fast edge, the full hold and all other gates still apply. */
-static double cover_score(const wb_button *b, const struct shape *s)
+/* A hands-off session observes the same four-second shapes as inference.
+ * Keep only the cross-products needed by ridge regression. At runtime a
+ * dot product can veto a candidate but cannot bypass a single hold gate. */
+static int accepts(wb_button *b, const struct shape *s)
 {
-    return -1.67 + 0.77*max2(-1,min2(2,s->gap)) +
-           0.671*max2(-1,min2(3,s->novelty)) -
-           0.725*min2(2,b->activity) +
-           0.186*(1-min2(2,b->out.fit)) +
-           0.44*max2(-1,min2(1,s->settling));
+    const double x[WB_TERMS] = {
+        1, max2(-1,min2(2,s->gap)), max2(-1,min2(3,s->novelty)),
+        -min2(2,b->activity), 1-min2(2,b->out.fit),
+        max2(-1,min2(1,s->settling)), -max2(0,min2(2,s->slip)),
+        max2(-1,min2(1,s->approach))
+    };
+    if (b->training) {
+        /* Easy fades would overwhelm the rarer button-like negatives. */
+        if (b->out.fit < 1) {
+            unsigned k = 0;
+            for (unsigned i = 0; i < WB_TERMS; ++i)
+                for (unsigned j = 0; j <= i; ++j)
+                    b->training->gram[k++] += x[i]*x[j];
+        }
+        return 0;
+    }
+    double score = 0;
+    for (unsigned i = 0; i < WB_TERMS; ++i) score += b->model.weight[i]*x[i];
+    return score >= .20 - .25*(b->sensitivity-1);
 }
 
 static double step_fit(const wb_button *b, double *change, int *rebound,
@@ -186,15 +207,43 @@ static double step_fit(const wb_button *b, double *change, int *rebound,
     double gap = quant(y,BINS,.25) - quant(y+3*BINS/2,BINS/2,.75);
     /* The middle 1.2 s excludes both the landing and a possible lift.
      * Compare it with the lower tail of this link's recent levels. */
-    s->gap = gap/b->noise;
-    s->novelty = (b->weak-quant(y+BINS+2,6,.5))/b->noise;
-    s->settling = (quant(y+BINS,3,.5)-quant(y+BINS+3,4,.5))/b->noise;
+    if (ai(b)) {
+        double middle = quant(y+BINS+2,6,.5);
+        s->gap = gap/b->noise;
+        s->novelty = (b->weak-middle)/b->noise;
+        s->local = s->novelty;
+        if (quant(y,BINS,.75)-quant(y,BINS,.25) <= b->noise)
+            s->local = (quant(y,BINS,.1)-middle)/b->noise;
+        s->settling = (quant(y+BINS,3,.5)-quant(y+BINS+3,4,.5))/b->noise;
+        /* A fresh drop at the end of the hold is evidence of continuing
+         * movement. A fall before onset can be the approach to the box. */
+        s->slip = (middle-y[2*BINS-1])/b->noise;
+        s->approach = (quant(y,5,.5)-quant(y+7,3,.5))/b->noise;
+    }
     *rebound = late-early >= TICK && gap <= b->noise;
+    /* A passing shadow can form a bowl. The signal keeps falling well
+     * after the edge, then recovers into the ordinary band before the
+     * hold ends. Use a sustained low (three bins), not a single outlier.
+     * A hand already down in the opening 400 ms can still lift early. */
+    if (ai(b)) {
+        double landing = quant(y+BINS,2,.5);
+        double end = quant(y+2*BINS-2,2,.5);
+        double low = landing;
+        for (int i = BINS+1; i <= 2*BINS-4; ++i)
+            low = min2(low,quant(y+i,3,.5));
+        if (min2(landing,end)-low >= 2*b->noise &&
+            end >= b->weak-b->noise) *rebound = 1;
+    }
     if (quant(y+BINS,BINS,.75) >= quant(y,BINS,.25)) return INFINITY;
     const double *tail = y + 3*BINS/2;
-    int plateau = gap > b->noise && early >= late &&
-                  quant(tail,BINS/2,.9)-quant(tail,BINS/2,.1) <= b->noise;
-    if (smooth_fade(y,b->noise)) return INFINITY;
+    double spread = quant(tail,BINS/2,.9)-quant(tail,BINS/2,.1);
+    /* For a distinct deep cover the five tail bins can include one
+     * stray tick at either end. Require a tight middle and a bounded
+     * full range. Classic retains the original full-range check. */
+    if (ai(b) && gap > 3*b->noise && spread <= 2*b->noise)
+        spread = quant(tail,BINS/2,.75)-quant(tail,BINS/2,.25);
+    int plateau = gap > b->noise && early >= late && spread <= b->noise;
+    if (ai(b) && smooth_fade(y,b->noise)) return INFINITY;
     double lo = quant(y,2*BINS,.15), hi = quant(y,2*BINS,.85);
     for (int i = 0; i < 2*BINS; ++i) y[i] = min2(hi,max2(lo,y[i]));
     double drift = min2(residual(y,0,0),residual(y,BINS-2,0));
@@ -229,12 +278,16 @@ static double step_fit(const wb_button *b, double *change, int *rebound,
 void wb_reset(wb_button *b)
 {
     unsigned hz = b->hz;
-    double guard = b->guard, gain = b->sensitivity;
+    double guard = b->guard, factor = b->sensitivity;
+    struct wb_model model = b->model;
+    struct wb_training *training = b->training;
     memset(b,0,sizeof *b);
-    b->sensitivity = gain;
+    b->sensitivity = factor;
+    b->model = model;
+    b->training = training;
     b->hz = hz;
     b->n = hz*2/5;
-    b->last = b->last_short = -INFINITY;
+    b->last = b->last_short = b->last_press = -INFINITY;
     b->guard = guard;
     b->out.fit = NAN;
 }
@@ -247,11 +300,37 @@ wb_button *wb_create(unsigned hz)
     return b;
 }
 
+unsigned wb_required(double factor)
+{
+    if (!isfinite(factor) || factor < .5 || factor > 2) return 0;
+    return factor <= 1 ? 2 : factor <= 1.5 ? 4 : 8;
+}
+
 int wb_set_sensitivity(wb_button *b, double factor)
 {
     if (!b || b->used || b->phase != LEARNING ||
-        !isfinite(factor) || factor < .5 || factor > 2) return -1;
+        !wb_required(factor) ||
+        (b->model.examples && b->model.examples < wb_required(factor))) return -1;
     b->sensitivity = factor;
+    return 0;
+}
+
+int wb_set_model(wb_button *b, const struct wb_model *m)
+{
+    if (!b || !m || b->phase != LEARNING || b->used || b->training ||
+        b->hz != m->hz || m->examples < wb_required(b->sensitivity)) return -1;
+    for (unsigned i = 0; i < WB_TERMS; ++i)
+        if (!isfinite(m->weight[i]) || fabs(m->weight[i]) > 32) return -1;
+    b->model = *m;
+    return 0;
+}
+
+int wb_start_training(wb_button *b, struct wb_training *data)
+{
+    if (!b || !data || b->phase != LEARNING || b->used || ai(b) ||
+        (data->hz && b->hz != data->hz)) return -1;
+    data->hz = b->hz;
+    b->training = data;
     return 0;
 }
 
@@ -318,7 +397,7 @@ static int second_edge(wb_button *b)
 {
     struct wb_info *o = &b->out;
     unsigned n = b->n, pick = 0;
-    if (b->realigned || b->sensitivity <= 1 || b->delta[0] > 2*b->noise) return 0;
+    if (b->realigned || b->delta[0] > 2*b->noise) return 0;
     double best = 0;
     for (unsigned j = 3*n; j < b->dips; ++j) {
         double base = b->delta[j-n];
@@ -352,18 +431,18 @@ static enum wb_event pending(wb_button *b)
 {
     struct wb_info *o = &b->out;
     double d = o->reference - o->level;
-    double floor = b->noise / b->sensitivity;
+    double floor = b->noise / gain(b);
     unsigned n = b->n;
     o->duration = b->last - b->start;
     if (b->dips >= sizeof b->delta/sizeof b->delta[0] ||
-        (d <= floor && (d <= (1-b->sensitivity)*TICK || b->dips < n ||
+        (d <= floor && (d <= (1-gain(b))*TICK || b->dips < n ||
                         quant(b->delta+b->dips-n,n,.5) < floor))) {
         b->phase = ARMED;
         if (o->duration >= 2*EDGE) {
             b->last_short = b->start;
             b->short_depth = quant(b->delta,b->dips,.5);
         }
-        b->activity += min2(1,o->duration/WB_HOLD);
+        if (ai(b)) b->activity += min2(1,o->duration/WB_HOLD);
         return WB_SHORT;
     }
     b->delta[b->dips++] = d;
@@ -382,12 +461,18 @@ static enum wb_event pending(wb_button *b)
     int shallow = d < floor || max2(d,last) < o->margin || o->depth < o->margin ||
                   quant(b->delta,b->dips,.25) < floor;
     if (b->start-b->last_short < 2*WB_HOLD &&
-        o->depth <= min2(b->short_depth,(b->noise+TICK)/b->sensitivity)) shallow = 1;
+        o->depth <= min2(b->short_depth,(b->noise+TICK)/gain(b))) shallow = 1;
     double delta = 0;
     int rebound = 0, settled = 0;
     struct shape shape = {0};
     o->fit = step_fit(b, &delta, &rebound, &settled, &shape);
-    if (cover_score(b,&shape) < (1-b->sensitivity)*.25) shallow = 1;
+    /* A first press and its lift can depress the historical low for
+     * one history window. Only for a repeat after release, let a clean
+     * landing use the two-second local low as a second reference. */
+    if (b->model.examples && settled && b->last - b->last_press < 24 &&
+        shape.gap >= 2 && o->fit < 1./3.)
+        shape.novelty = max2(shape.novelty, shape.local);
+    if (ai(b) && !accepts(b,&shape)) shallow = 1;
     /* The smallest apparent steps are often the link returning to a
      * level it already occupied. Only accept these if they leave the
      * recent 90% band or are cleaner than ordinary room fluctuations. */
@@ -415,12 +500,12 @@ static enum wb_event pending(wb_button *b)
         limit = max2(limit, 2./3.);
     if (!settled && delta <= b->noise + TICK && last-first >= b->noise) shallow = 1;
     if (shallow || o->peak_speed*EDGE < o->depth/(settled ? 3.5 : 2) || o->fit > limit) {
-        if (second_edge(b)) return WB_NONE;
+        if (b->model.examples && second_edge(b)) return WB_NONE;
         b->phase = ARMED;
         /* A fresh edge can immediately follow a rejected approach.
          * This never shortens the guard following an actual press. */
-        b->guard = b->last + (shallow || b->sensitivity <= 1 ? 2*EDGE : 0);
-        b->activity += 1;
+        b->guard = b->last + (shallow || !ai(b) ? 2*EDGE : 0);
+        if (ai(b)) b->activity += 1;
         return shallow ? WB_SHALLOW : WB_FADE;
     }
     /* Drop the approach from the room estimate too. Keep enough history
@@ -430,6 +515,7 @@ static enum wb_event pending(wb_button *b)
         b->count -= trim;
         b->head = (b->head + HISTORY - trim) % HISTORY;
     }
+    b->last_press = b->last;
     b->phase = HELD;
     b->covered = o->reference - o->depth;
     b->lifted = 0;
@@ -450,7 +536,8 @@ enum wb_event wb_feed(wb_button *b, double now, int dbm)
     struct wb_info *o = &b->out;
     /* Activity is the duration of rejected dips in units of one hold.
      * Decay over half the history window. A successful press adds nothing. */
-    if (b->used) b->activity *= 1 - (now-b->last)/12.;
+    if (b->training) ++b->training->samples;
+    if (ai(b) && b->used) b->activity *= 1 - (now-b->last)/12.;
     b->last = now;
     if (b->used == 5*b->hz) {
         --b->used;
@@ -481,13 +568,13 @@ enum wb_event wb_feed(wb_button *b, double now, int dbm)
          * as soon as the preceding two one-second windows agree. */
         double local = raw_quant(end-4*n,3*n,.5);
         double ref = min2(o->reference+TICK/2,max2(local,before));
-        double extra = max2(0,o->reference-local-b->noise)/(EDGE*b->sensitivity);
+        double extra = max2(0,o->reference-local-b->noise)/(EDGE*gain(b));
         const int8_t *prev = end-n-2*b->hz;
         unsigned length = 2*b->hz;
         double anchor = raw_quant(prev,length,.5);
         int stable = raw_quant(prev,length,.75)-raw_quant(prev,length,.25) <= b->noise &&
                      fabs(raw_quant(prev,b->hz,.5)-raw_quant(prev+b->hz,b->hz,.5)) <= b->noise;
-        if (stable && fabs(anchor-o->reference) > 2*b->noise/b->sensitivity) extra = 0;
+        if (stable && fabs(anchor-o->reference) > 2*b->noise/gain(b)) extra = 0;
         if (extra > 0) {
             unsigned len = b->used-n;
             if (raw_quant(b->value,len,.9)-raw_quant(b->value,len,.1) <= b->noise) extra = 0;

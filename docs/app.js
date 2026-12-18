@@ -127,9 +127,26 @@ const copy = $('copy-command');
 const copyLabel = copy.querySelector('span');
 $('tuner').hidden = copy.hidden = false;
 let copyTimer;
+let commandMode = 'classic';
+$('mode-pick').hidden = false;
+function setMode(mode) {
+  commandMode = mode;
+  for (const btn of document.querySelectorAll('[data-mode]'))
+    btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode));
+  updateGain();
+}
+for (const btn of document.querySelectorAll('[data-mode]'))
+  btn.addEventListener('click',()=>setMode(btn.dataset.mode));
+$('ai-install').addEventListener('click',()=>setMode('ai'));
 function updateGain() {
   $('gain-label').textContent = gain.value + '×';
   $('factor').textContent = gain.value;
+  $('cmd-mode').textContent = commandMode;
+  const [target,time] = gain.valueAsNumber <= 1 ? [2,'a few minutes'] :
+                        gain.valueAsNumber <= 1.5 ? [4,'10 minutes'] : [8,'30 minutes or more'];
+  $('advice').textContent = commandMode === 'ai' ?
+    'At '+gain.value+'×, collect at least '+target+' useful dips. Try '+time+' of movement. Keep going if the room is quiet.' :
+    'No recording needed. Wait about 11 seconds for Ready. Cover the antenna end for two seconds and lift when you see press.';
   gain.style.setProperty('--fill', (gain.valueAsNumber-.5)*100/1.5 + '%');
   gain.setAttribute('aria-valuetext',gain.value+' times');
   copyLabel.textContent = 'Copy';
@@ -208,10 +225,75 @@ function plot(wb,mode) {
     choice.setAttribute('aria-pressed',String(choice.dataset.case === mode));
 }
 
+// Feed a made-up room to the SAME on-device trainer, then compare new
+// inputs in fresh detector instances. No network or sensor permissions.
+function signalLab(wb) {
+  const ribbon = $('ribbon'), fit = $('fit');
+  for (let i=0; i<56; i++) {
+    const bar = document.createElement('i');
+    const height = 6+84*Math.pow(Math.sin(i*.22),2)*(.45+.55*Math.abs(Math.sin(i*1.72)));
+    bar.style.setProperty('--h',height+'%');
+    bar.style.setProperty('--t',(i/88)+'s');
+    ribbon.append(bar);
+  }
+  let trial = 0;
+  function simulate(mode, dips) {
+    const b = wb.wb_create(20);
+    if (!b) throw Error('Could not allocate a button');
+    let presses = 0;
+    try {
+      wb.wb_set_sensitivity(b,2);
+      if (mode === 'train' && wb.demo_start(b)) throw Error('Training unavailable');
+      if (mode === 'ai' && wb.demo_apply(b)) throw Error('Model unavailable');
+      const samples = 20*(18+12*dips.length);
+      for (let i=0; i<samples; i++) {
+        const t = i/20, j = Math.floor((t-16)/12), u = (t-16)%12;
+        const motion = j>=0 && j<dips.length ?
+          dips[j]*Math.max(0,Math.min(1,u/.1,(2.9-u)/.2)) : 0;
+        const phase = mode === 'train' ? 0 : 7+trial;
+        const noise = .48*Math.sin(.21*(i+phase))+.22*Math.sin(.731*(i+phase));
+        if (wb.wb_feed(b,t,-50+Math.round(noise-motion))===6) presses++;
+      }
+      return mode === 'train' ? {samples,count:wb.demo_fit()} : presses;
+    } finally { wb.wb_destroy(b); }
+  }
+  function compare(mode) {
+    $(mode+'-room').textContent = simulate(mode,[2,2,2]);
+    $(mode+'-hand').textContent = simulate(mode,[4]);
+  }
+  if (!wb.demo_fit) throw Error('Trainer unavailable');
+  compare('plain');
+  fit.disabled = false;
+  fit.addEventListener('click',async ()=>{
+    fit.disabled = true;
+    ribbon.classList.remove('learned');
+    ribbon.classList.add('scanning');
+    fit.querySelector('span').textContent = 'Learning the room…';
+    $('lab-result').textContent = 'Replaying a simulated room at 20 readings a second, sped up for the demo.';
+    try {
+      const result = simulate('train',Array.from({length:16},(_,i)=>2+(i%2)));
+      if (!reduced.matches) await new Promise(resolve=>setTimeout(resolve,1100));
+      compare('plain');
+      compare('ai');
+      trial++;
+      $('lab-count').textContent = result.count+' dips learned';
+      $('lab-result').textContent = result.samples.toLocaleString('en-US')+
+        ' simulated readings. Both modes saw the same new signal at 2×. Real rooms can be trickier.';
+      fit.querySelector('span').textContent = 'Try a new signal';
+      ribbon.classList.add('learned');
+    } catch {
+      $('lab-result').textContent = 'Training is unavailable in this tab. Try it on your Pi below.';
+      fit.querySelector('span').textContent = 'Try again';
+    } finally {
+      ribbon.classList.remove('scanning');
+      fit.disabled = false;
+    }
+  });
+}
 async function startChart() {
   try {
-    const response = await fetch('assets/button.wasm');
-    if (!response.ok) return;
+    const response = await fetch('assets/button.wasm?v=ai1');
+    if (!response.ok) throw Error('Demo unavailable');
     const {instance} = await WebAssembly.instantiate(await response.arrayBuffer(),{});
     const wb = instance.exports;
     wb._initialize();
@@ -220,6 +302,10 @@ async function startChart() {
       btn.addEventListener('click',()=> plot(wb,btn.dataset.case));
     $('plain').hidden = true;
     $('experiment').hidden = false;
-  } catch { /* Keep the static explanation when WebAssembly is unavailable. */ }
+    signalLab(wb);
+  } catch {
+    $('fit').hidden = true;
+    $('lab-result').textContent = 'The demo needs WebAssembly. You can still train locally on a Pi below.';
+  }
 }
 startChart();

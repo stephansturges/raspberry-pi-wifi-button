@@ -2,3 +2,6 @@
 /libwifi_button.so
 /libwifi_button.dylib
 /wifi-button-40
+
+*.model
+*.model.??????

@@ -5,19 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#faf9f4">
   <title>Wi-Fi Button · Turn your Raspberry Pi into a button</title>
-  <meta name="description" content="Cover a Raspberry Pi with your hand and run a local action. A tiny self-calibrating C library that reads the Wi-Fi signal. No extra hardware.">
+  <meta name="description" content="Cover a Raspberry Pi with your hand and run a local action. Try the hand gesture and train a tiny AI on simulated Wi-Fi. All in C, with no extra hardware.">
   <link rel="canonical" href="https://stephansturges.github.io/raspberry-pi-wifi-button/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Your Wi-Fi is a button.">
-  <meta property="og:description" content="A tiny experiment for the Raspberry Pi. Cover it for two seconds to change the music.">
+  <meta property="og:description" content="Cover a Pi for two seconds to change the music. Train a tiny AI right here in your browser.">
   <meta property="og:image" content="https://stephansturges.github.io/raspberry-pi-wifi-button/assets/share.jpg">
   <meta property="og:image:alt" content="An illustrated hand hovering above a Raspberry Pi in a red case.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/button.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/inter-tight-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/inter-tight-italic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css">
-  <script defer src="app.js"></script>
+  <link rel="stylesheet" href="style.css?v=ai1">
+  <script defer src="app.js?v=ai1"></script>
 </head>
 <body id="top">
   <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -28,13 +28,13 @@
   </svg>
   <header class="frame">
     <a class="brand" href="#top"><img src="assets/button.svg" alt="" width="40" height="40">Wi-Fi Button</a>
-    <nav aria-label="Page"><a href="#how">How it works</a><a href="#benchmark">Benchmarks</a><a href="#install">Install</a></nav>
+    <nav aria-label="Page"><a href="#how">How it works</a><a href="#ai">Train an AI</a><a href="#benchmark">Benchmarks</a><a href="#install">Install</a></nav>
     <a class="github" href="https://github.com/stephansturges/raspberry-pi-wifi-button">GitHub <svg class="icon"><use href="#arrow"/></svg></a>
   </header>
   <main>
     <section class="frame hero" aria-labelledby="headline">
       <div class="intro">
-        <p class="eyebrow"><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span>A Raspberry Pi experiment</p>
+        <p class="eyebrow"><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Raspberry Pi · Tiny local AI</p>
         <h1 id="headline">Your Wi-Fi<br>is a <em>button.</em></h1>
         <p class="lead">Cover your Raspberry Pi for two seconds. <i>Ding, ding.</i> The radio changes station.</p>
         <div class="actions">
@@ -67,7 +67,7 @@
         <p class="eyebrow">01 / The trick</p>
         <h2>It’s all in<br>the <em>dip.</em></h2>
         <p>What if every Wi-Fi device could be a button? I tried it on my little internet radio. A hand over the antenna can weaken the signal just enough for the Pi to notice.</p>
-        <p>Walking past can cause a dip just as deep. A tiny classifier checks how fast the signal fell, how long it stayed low and how often that’s happened lately.</p>
+        <p>Walking past can cause a dip just as deep. Classic mode checks how fast the signal fell and how long it stayed low. For a lighter touch, <a href="#ai" class="under">teach it your room</a>.</p>
       </div>
       <div class="experiment" id="experiment" hidden>
         <div class="chart-head"><span class="eyebrow">Simulated Wi-Fi</span><span id="verdict" aria-live="polite">Ready</span></div>
@@ -86,49 +86,80 @@
           <button type="button" data-case="offline" aria-pressed="false">Reconnect</button>
         </div>
         <p id="caption">The signal drops and stays low. After two seconds, the filter prints <code>press</code>.</p>
-        <p class="fineprint">The real C filter runs here in your browser. The demo uses made-up readings and never accesses your Wi-Fi.</p>
+        <p class="fineprint">The Classic C filter runs here on simulated readings. Your Wi-Fi stays private.</p>
       </div>
       <div id="plain">
         <h3>One cover, one press.</h3>
         <p>The Pi learns its surroundings for about eleven seconds. After a press it waits for both a lift and a five-second pause. A lost connection resets unconfirmed gestures.</p>
       </div>
       <div class="notes">
-        <div><h3>Self-calibrating</h3><p>The Pi learns from up to 24 seconds of signal history. When dips come in bursts, it asks for a clearer hold. As things quiet down, it eases up.</p></div>
+        <div><h3>Self-calibrating</h3><p>The Pi keeps up to 24 seconds of history. Both modes adapt as the signal gets stronger or weaker.</p></div>
         <div><h3>One press per hold</h3><p>Leave your hand there as long as you like. It takes a lift and at least five seconds to arm the next press.</p></div>
         <div><h3>Self-healing</h3><p>Wi-Fi went away? The reader keeps trying. Once Linux reconnects, it can learn the link again without a restart.</p></div>
       </div>
     </section>
+    <div class="lab" id="ai">
+      <section class="frame story">
+        <div>
+          <p class="eyebrow">02 / On-device AI</p>
+          <h2>Teach it<br>your <em>room.</em></h2>
+          <p>People walking by. A door swinging shut. Let your Pi learn what the room does when nobody is pressing the button.</p>
+          <p>It trains right on the Pi. Seven clues about each dip, eight numbers in the model. The whole profile fits in 380 bytes.</p>
+          <a class="link" id="ai-install" href="#install">Set up AI on my Pi <svg class="icon"><use href="#down"/></svg></a>
+        </div>
+        <div class="lab-box">
+          <div class="lab-top"><span>Signal lab</span><span class="live" id="lab-count">2× sensitivity</span></div>
+          <div class="ribbon" id="ribbon" aria-hidden="true"></div>
+          <table class="scorecard">
+            <caption>Presses on a simulated signal</caption>
+            <thead><tr><th scope="col">Presses</th><th scope="col">Classic</th><th scope="col">Local AI</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">3 room dips</th><td id="plain-room">–</td><td id="ai-room">–</td></tr>
+              <tr><th scope="row">1 hand cover</th><td id="plain-hand">–</td><td id="ai-hand">–</td></tr>
+            </tbody>
+          </table>
+          <button type="button" class="fit" id="fit" disabled><svg class="icon"><use href="#arrow"/></svg><span>Train the demo</span></button>
+          <p class="fineprint" id="lab-result" aria-live="polite">Train the real C model on a simulated room, then see which dips it ignores. Everything runs in this tab.</p>
+          <noscript>Enable JavaScript to run the experiment.</noscript>
+        </div>
+      </section>
+    </div>
     <section id="benchmark" class="frame stats">
       <div>
-        <p class="eyebrow">02 / On the Pi Zero 2 W</p>
+        <p class="eyebrow">03 / On the Pi Zero 2 W</p>
         <h2>How little<br>can it <em>use?</em></h2>
       </div>
       <div class="numbers">
-        <div class="big"><strong id="cpu">0.59%</strong><span>of one CPU core<br>at 20 reads a second</span></div>
-        <p id="cost">The filter keeps 2,880 bytes of state. We measured the whole command, including Wi-Fi reads, while the Pi streamed radio.</p>
+        <div class="big"><strong id="cpu">0.57%</strong><span>of one CPU core<br>AI mode · 20 Hz</span></div>
+        <p id="cost">We measured the whole command, Wi-Fi reads included, while the Pi streamed radio. Training from 36,001 saved readings took under half a second.</p>
         <a class="link" href="https://github.com/stephansturges/raspberry-pi-wifi-button#benchmark">See the 20 and 40 Hz measurements <svg class="icon"><use href="#arrow"/></svg></a>
       </div>
     </section>
     <div class="dark" id="install">
       <section class="frame install">
         <div>
-          <p class="eyebrow">03 / Give it a go</p>
+          <p class="eyebrow">04 / Give it a go</p>
           <h2>Make your<br>own <em>button.</em></h2>
           <p>Connect your Pi to Wi-Fi. With Git, Make, a C11 compiler and Linux headers installed, run these commands as a normal user.</p>
-          <p>Wait about 11 seconds for <code>Ready</code>. Cover the antenna end of the case for two seconds, then lift. Look for <code>press</code> in your terminal.</p>
+          <p>Classic works straight away. AI guides you through a hands-off recording the first time. Walk around, leave the lid clear and press Enter when you’re done. You can add more sessions later.</p>
         </div>
         <div class="terminal">
+          <div class="mode-pick" id="mode-pick" role="group" aria-label="Choose the command to copy" hidden>
+            <button type="button" data-mode="classic" aria-pressed="true">Classic</button>
+            <button type="button" data-mode="ai" aria-pressed="false">Local AI</button>
+          </div>
           <div class="term-head"><span>Terminal</span><button type="button" id="copy-command" hidden><svg class="icon"><use href="#copy"/></svg><span aria-live="polite">Copy</span></button></div>
           <pre><code id="commands">git clone https://github.com/stephansturges/raspberry-pi-wifi-button.git
 cd raspberry-pi-wifi-button
 make
-./wifi-button --sensitivity <span id="factor">1</span> wlan0</code></pre>
+./wifi-button --mode <span id="cmd-mode">classic</span> --sensitivity <span id="factor">1</span> wlan0</code></pre>
           <div class="tuner" id="tuner" hidden>
             <label for="gain">Sensitivity <output id="gain-label" for="gain">1×</output></label>
             <input id="gain" type="range" min="0.5" max="2" step="0.05" value="1">
             <div class="scale"><span>0.5× &nbsp; Fewer triggers</span><span>Lighter covers &nbsp; 2×</span></div>
           </div>
-          <p>Start at 1×. Try 2× for a lighter touch, or turn it down if a walk past sets it off.</p>
+          <p id="advice" aria-live="polite">Once you see Ready, cover the antenna end for two seconds. Lift when you see press.</p>
+          <p class="howto">Run <code>./wifi-button</code> for the menu. Choose Train to add more examples.</p>
         </div>
       </section>
     </div>

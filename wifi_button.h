@@ -3,6 +3,7 @@
 
 /* Plain C11. One instance per link. Timestamps are monotonic seconds. */
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -39,6 +40,25 @@ size_t wb_bytes(void);
  * -1 for an invalid value (outside 0.5 to 2.0) or an active button.
  * The chosen sensitivity survives a link reset. */
 int wb_set_sensitivity(wb_button *button, double factor);
+
+/* A new button uses Classic. Before feeding it, optionally select AI by
+ * copying in a fitted model, OR teach it from a hands-off session. The
+ * training accumulator belongs to the caller. Zero it once, then keep
+ * it alive until the training button is destroyed. No training press
+ * can fire. See wifi_model.h to fit, save or resume on the Pi. */
+#define WB_TERMS 8
+struct wb_model {
+    uint64_t hz, examples;
+    double weight[WB_TERMS];
+};
+struct wb_training {
+    uint64_t hz, samples;
+    /* Lower triangle of the feature cross-products. gram[0] counts dips. */
+    double gram[WB_TERMS * (WB_TERMS+1) / 2];
+};
+unsigned wb_required(double sensitivity);
+int wb_set_model(wb_button *button, const struct wb_model *model);
+int wb_start_training(wb_button *button, struct wb_training *data);
 
 /* Supply an integer RSSI reading in dBm, or 0 on loss of association.
  * The only event that should operate an appliance is WB_PRESS.
