@@ -16,9 +16,13 @@ struct wb_button {
     struct wb_info out;
     enum phase phase;
     unsigned hz, n, used, count, head, dips, lifted;
-    double time[RAW], value[RAW], delta[2 * WB_HZ + 3];
-    /* Historical median and downward speed in dB per edge window. */
-    struct { float level, fall; } room[HISTORY];
+    double time[RAW], delta[2 * WB_HZ + 3];
+    int8_t value[RAW];
+    /* Half-tick medians can shift by quarter ticks after release.
+     * Each fall is only ever used as a histogram index. Keep separate
+     * arrays so alignment doesn't cost a byte per historical sample. */
+    int16_t level4[HISTORY];
+    uint8_t fall[HISTORY];
     double last, refresh, guard, start, noise, last_short, short_depth, bias;
     double sensitivity, covered, weak;
 };
@@ -29,7 +33,22 @@ static double max2(double a, double b) { return a > b ? a : b; }
 /* Tiny windows. No heap allocations while sampling. */
 static double quant(const double *x, unsigned n, double q)
 {
-    double a[RAW];
+    double a[2 * WB_HZ + 3];
+    if (!n || n > sizeof a/sizeof a[0]) return NAN;
+    for (unsigned i = 0; i < n; ++i) {
+        unsigned j = i;
+        while (j && a[j-1] > x[i]) { a[j] = a[j-1]; --j; }
+        a[j] = x[i];
+    }
+    if (q == .5) return (a[(n-1)/2] + a[n/2]) * .5;
+    return a[(unsigned)(q * (n-1) + .5)];
+}
+
+/* Raw RSSI arrives as signed whole dBm. Sort those bytes directly,
+ * keeping fractional precision only for medians and derived values. */
+static double raw_quant(const int8_t *x, unsigned n, double q)
+{
+    int8_t a[RAW];
     if (!n || n > RAW) return NAN;
     for (unsigned i = 0; i < n; ++i) {
         unsigned j = i;
@@ -69,11 +88,12 @@ static void calibrate(wb_button *b)
     unsigned lag = (unsigned)(WB_HOLD*b->hz);
     unsigned count = b->count - lag;
     for (unsigned i = lag; i < b->count; ++i)
-        ++levels[bin(-b->room[past(b,i)].level)];
+        ++levels[bin(-.25*b->level4[past(b,i)])];
     double ref = -.25*(rank_bin(levels, (count-1)/2) + rank_bin(levels, count/2));
     for (unsigned i = lag; i < b->count; ++i) {
         unsigned k = past(b,i);
-        ++falls[bin(min2(b->room[k].fall, ref + TICK/2 - b->room[k].level))];
+        unsigned cap = bin(ref + TICK/2 - .25*b->level4[k]);
+        ++falls[b->fall[k] < cap ? b->fall[k] : cap];
     }
     b->out.reference = ref;
     b->weak = -.5*rank_bin(levels, (unsigned)(.90*(count-1)+.5));
@@ -119,7 +139,7 @@ static double step_fit(const wb_button *b, double *change, int *rebound, int *se
         unsigned first = j;
         while (j < b->used && b->time[j] < lo + WB_HOLD/BINS) ++j;
         if (j == first) return INFINITY;
-        y[i] = quant(b->value + first, j-first, .5);
+        y[i] = raw_quant(b->value + first, j-first, .5);
     }
     *change = quant(y,BINS,.5) - quant(y+BINS,BINS,.5);
     /* A tap can start with an overshoot. For a small gesture, the
@@ -131,7 +151,7 @@ static double step_fit(const wb_button *b, double *change, int *rebound, int *se
     *rebound = late-early >= TICK && gap <= b->noise;
     if (quant(y+BINS,BINS,.75) >= quant(y,BINS,.25)) return INFINITY;
     const double *tail = y + 3*BINS/2;
-    int plateau = gap > b->noise && early > late &&
+    int plateau = gap > b->noise && early >= late &&
                   quant(tail,BINS/2,.9)-quant(tail,BINS/2,.1) <= b->noise;
     double lo = quant(y,2*BINS,.15), hi = quant(y,2*BINS,.85);
     for (int i = 0; i < 2*BINS; ++i) y[i] = min2(hi,max2(lo,y[i]));
@@ -142,6 +162,9 @@ static double step_fit(const wb_button *b, double *change, int *rebound, int *se
         step = min2(step, residual(y,i,1));
     /* A hand takes time to settle on the lid. Compare a short ramp
      * ending in a steady second against a fade through the entire hold.
+     * Slide its start back by up to the ramp length. When someone is
+     * already approaching, the local threshold may be crossed near the
+     * end of the ramp. The full hold still starts at the crossing.
      * Require a clear gap and a flat tail for this additional shape. */
     if (plateau) {
         /* Winsorize the pre-edge alone for this fit. A previous lift
@@ -150,7 +173,7 @@ static double step_fit(const wb_button *b, double *change, int *rebound, int *se
         for (int i = 0; i < BINS; ++i) y[i] = max2(y[i],cap);
         double ramp = INFINITY;
         for (int w = 2; w <= BINS/2; ++w)
-            for (int j = BINS-2; j <= BINS; ++j)
+            for (int j = BINS-w; j <= BINS; ++j)
                 ramp = min2(ramp,residual(y,j,w));
         double fade = min2(residual(y,0,0),residual(y,BINS-2,0));
         if (ramp < fade/2) {
@@ -176,7 +199,7 @@ void wb_reset(wb_button *b)
 
 wb_button *wb_create(unsigned hz)
 {
-    if (hz != 5 && hz != 10 && hz != WB_HZ) return NULL;
+    if (hz != 5 && hz != 10 && hz != 20 && hz != WB_HZ) return NULL;
     wb_button *b = calloc(1,sizeof *b);
     if (b) { b->hz = hz; b->sensitivity = 1; wb_reset(b); }
     return b;
@@ -200,7 +223,7 @@ static enum wb_event release(wb_button *b, double prior)
 {
     struct wb_info *o = &b->out;
     unsigned m = 2*b->n;
-    const double *recent = b->value + b->used - m;
+    const int8_t *recent = b->value + b->used - m;
     if (o->speed >= o->min_speed) {
         b->lifted = 0;
         return WB_NONE;
@@ -211,10 +234,10 @@ static enum wb_event release(wb_button *b, double prior)
     /* The hand can keep descending after the chime. Remember the lowest
      * sustained covered level so a slower lift still supplies positive
      * evidence even when the signal settles below the old baseline. */
-    b->covered = min2(b->covered, quant(recent,m,.75));
+    b->covered = min2(b->covered, raw_quant(recent,m,.75));
     double depth = o->reference - b->covered;
     double gain = max2(min2(b->noise,depth), depth/2 - TICK/2);
-    double low = quant(recent,m,.25);
+    double low = raw_quant(recent,m,.25);
     /* A lift often happens while the player is still buffering. Remember
      * it even if the room settles at a different level before guard expiry.
      * Still require a fresh edge AFTER the guard for the next press. */
@@ -223,20 +246,23 @@ static enum wb_event release(wb_button *b, double prior)
         if (b->lifted && o->reference - o->level >= max2(b->noise + TICK/2,o->depth/2))
             b->lifted = 0;
         if (recovered >= o->reference && b->used >= 2*m &&
-            quant(recent-m,m,.25) >= o->reference) b->lifted = 1;
+            raw_quant(recent-m,m,.25) >= o->reference) b->lifted = 1;
         return WB_NONE;
     }
     if (recovered < b->covered + gain) {
         if (b->used < 2*m || b->time[b->used-2*m] < b->guard) return WB_NONE;
-        if (low - quant(recent-m,m,.75) < max2(gain,o->margin) &&
-            (!b->lifted || quant(recent-m,2*m,.9)-quant(recent-m,2*m,.1) > b->noise)) return WB_NONE;
+        if (low - raw_quant(recent-m,m,.75) < max2(gain,o->margin) &&
+            (!b->lifted || raw_quant(recent-m,2*m,.9)-raw_quant(recent-m,2*m,.1) > b->noise)) return WB_NONE;
     }
     unsigned levels[STEPS] = {0};
     for (unsigned i = 0; i < b->count; ++i)
-        ++levels[bin(-b->room[past(b,i)].level)];
+        ++levels[bin(-.25*b->level4[past(b,i)])];
     double old = -.25*(rank_bin(levels,(b->count-1)/2) + rank_bin(levels,b->count/2));
-    double shift = min2(0, quant(recent,m,.5) + b->noise - old);
-    for (unsigned i = 0; i < b->count; ++i) b->room[past(b,i)].level += (float)shift;
+    double shift = min2(0, raw_quant(recent,m,.5) + b->noise - old);
+    for (unsigned i = 0; i < b->count; ++i) {
+        unsigned k = past(b,i);
+        b->level4[k] = (int16_t)max2(INT16_MIN, b->level4[k] + 4*shift);
+    }
     o->reference = old + shift;
     b->phase = ARMED;
     return WB_REARMED;
@@ -282,7 +308,7 @@ static enum wb_event pending(wb_button *b)
     /* The smallest apparent steps are often the link returning to a
      * level it already occupied. Only accept these if they leave the
      * recent 90% band or are cleaner than ordinary room fluctuations. */
-    if (rebound || (o->depth <= b->noise + TICK && o->fit > .25 &&
+    if (rebound || (!settled && o->depth <= b->noise + TICK && o->fit > .25 &&
                     o->reference-o->depth >= b->weak)) shallow = 1;
     /* Compare a small change with the 800 ms preceding the local
      * reference. Reject the end of a bright excursion back to the same
@@ -290,7 +316,7 @@ static enum wb_event pending(wb_button *b)
     unsigned old = 0;
     while (old < b->used && b->time[old] < b->start-WB_HOLD-.5/b->hz) ++old;
     if (old >= 2*n && delta <= 3*b->noise) {
-        double base = quant(b->value+old-2*n, 2*n, .5);
+        double base = raw_quant(b->value+old-2*n, 2*n, .5);
         double after = o->reference - o->depth;
         if (after >= base - b->noise && after + delta >= base + b->noise + TICK/2)
             shallow = 1;
@@ -339,14 +365,15 @@ enum wb_event wb_feed(wb_button *b, double now, int dbm)
     if (b->used == 5*b->hz) {
         --b->used;
         memmove(b->time,b->time+1,b->used*sizeof(double));
-        memmove(b->value,b->value+1,b->used*sizeof(double));
+        memmove(b->value,b->value+1,b->used*sizeof b->value[0]);
     }
     b->time[b->used] = now;
-    b->value[b->used++] = dbm;
+    b->value[b->used++] = (int8_t)dbm;
     if (b->used < 2*n) return WB_NONE;
-    const double *end = b->value + b->used, *t = b->time + b->used;
-    o->level = quant(end-n,n,.5);
-    double before = quant(end-2*n,n,.5);
+    const int8_t *end = b->value + b->used;
+    const double *t = b->time + b->used;
+    o->level = raw_quant(end-n,n,.5);
+    double before = raw_quant(end-2*n,n,.5);
     double dt = ((now-t[-1-(int)n]) + (t[-(int)n]-t[-2*(int)n]))*.5;
     o->speed = (before-o->level)/dt;
     if (b->phase == HELD) return release(b,before);
@@ -362,18 +389,18 @@ enum wb_event wb_feed(wb_button *b, double now, int dbm)
         /* Approaching the receiver can lower the whole signal. Require
          * more speed during the approach, then trust a new steady level
          * as soon as the preceding two one-second windows agree. */
-        double local = quant(end-4*n,3*n,.5);
+        double local = raw_quant(end-4*n,3*n,.5);
         double ref = min2(o->reference+TICK/2,max2(local,before));
         double extra = max2(0,o->reference-local-b->noise)/(EDGE*b->sensitivity);
-        const double *prev = end-n-2*b->hz;
+        const int8_t *prev = end-n-2*b->hz;
         unsigned length = 2*b->hz;
-        double anchor = quant(prev,length,.5);
-        int stable = quant(prev,length,.75)-quant(prev,length,.25) <= b->noise &&
-                     fabs(quant(prev,b->hz,.5)-quant(prev+b->hz,b->hz,.5)) <= b->noise;
+        double anchor = raw_quant(prev,length,.5);
+        int stable = raw_quant(prev,length,.75)-raw_quant(prev,length,.25) <= b->noise &&
+                     fabs(raw_quant(prev,b->hz,.5)-raw_quant(prev+b->hz,b->hz,.5)) <= b->noise;
         if (stable && fabs(anchor-o->reference) > 2*b->noise/b->sensitivity) extra = 0;
         if (extra > 0) {
             unsigned len = b->used-n;
-            if (quant(b->value,len,.9)-quant(b->value,len,.1) <= b->noise) extra = 0;
+            if (raw_quant(b->value,len,.9)-raw_quant(b->value,len,.1) <= b->noise) extra = 0;
         }
         if (o->speed >= o->min_speed+extra && ref-o->level >= o->margin) {
             unsigned i = b->used-n;
@@ -393,8 +420,8 @@ enum wb_event wb_feed(wb_button *b, double now, int dbm)
             }
         }
     }
-    b->room[b->head].level = (float)o->level;
-    b->room[b->head].fall = (float)(o->speed*EDGE);
+    b->level4[b->head] = (int16_t)(4*o->level);
+    b->fall[b->head] = (uint8_t)bin((float)(o->speed*EDGE));
     b->head = (b->head+1)%HISTORY;
     if (b->count < 24*b->hz) ++b->count;
     return event;

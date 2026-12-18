@@ -8,7 +8,14 @@
 extern "C" {
 #endif
 
+/* Compile the sampler and filter together. The standard build stays
+ * at 20 Hz. A 40 Hz build also accepts the lower rates for replay. */
+#ifndef WB_HZ
 #define WB_HZ 20
+#endif
+#if WB_HZ != 20 && WB_HZ != 40
+#error "WB_HZ must be 20 or 40"
+#endif
 #define WB_HOLD 2.0
 #define WB_GUARD 5.0
 
@@ -23,7 +30,7 @@ struct wb_info {
     double fit, depth, duration;
 };
 
-/* Allocate once. Supported sample rates are 5, 10 and 20 Hz. */
+/* Allocate once. Accepts 5, 10, 20 and the compiled WB_HZ. */
 wb_button *wb_create(unsigned hz);
 void wb_destroy(wb_button *button);
 size_t wb_bytes(void);

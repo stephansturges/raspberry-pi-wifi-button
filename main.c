@@ -38,11 +38,12 @@ static int replay(wb_button *b)
 
 static int usage(int help)
 {
-    fputs("Usage: wifi-button [--sensitivity 0.5..2] [interface | --replay]\n"
+    fprintf(help ? stdout : stderr,
+          "Usage: wifi-button [--sensitivity 0.5..2] [interface | --replay]\n"
           "Print one press per cover. Default interface is wlan0.\n"
           "Sensitivity defaults to 1. Higher values accept lighter covers.\n"
-          "Replay reads 20 Hz lines of seconds and integer dBm from stdin.\n",
-          help ? stdout : stderr);
+          "Replay reads seconds and integer dBm from stdin at the build rate.\n"
+          "Build: %d Hz, %zu bytes of filter state.\n", WB_HZ, wb_bytes());
     return help ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 

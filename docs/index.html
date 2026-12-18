@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf9f4">
+  <title>Wi-Fi Button · Turn your Raspberry Pi into a button</title>
+  <meta name="description" content="Cover a Raspberry Pi with your hand and run a local action. A tiny self-calibrating C library that reads the Wi-Fi signal. No extra hardware.">
+  <link rel="canonical" href="https://stephansturges.github.io/raspberry-pi-wifi-button/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Your Wi-Fi is a button.">
+  <meta property="og:description" content="A tiny experiment for the Raspberry Pi. Cover it for two seconds to change the music.">
+  <meta property="og:image" content="https://stephansturges.github.io/raspberry-pi-wifi-button/assets/share.jpg">
+  <meta property="og:image:alt" content="An illustrated hand hovering above a Raspberry Pi in a red case.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/button.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/inter-tight-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/inter-tight-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body id="top">
+  <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v18M4 13l8 8 8-8"/></symbol>
+    <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4a2 2 0 0 0-2-2H5a3 3 0 0 0-3 3v8a2 2 0 0 0 2 2h1"/></symbol>
+  </svg>
+  <header class="frame">
+    <a class="brand" href="#top"><img src="assets/button.svg" alt="" width="40" height="40">Wi-Fi Button</a>
+    <nav aria-label="Page"><a href="#how">How it works</a><a href="#benchmark">Benchmarks</a><a href="#install">Install</a></nav>
+    <a class="github" href="https://github.com/stephansturges/raspberry-pi-wifi-button">GitHub <svg class="icon"><use href="#arrow"/></svg></a>
+  </header>
+  <main>
+    <section class="frame hero" aria-labelledby="headline">
+      <div class="intro">
+        <p class="eyebrow"><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span>A Raspberry Pi experiment</p>
+        <h1 id="headline">Your Wi-Fi<br>is a <em>button.</em></h1>
+        <p class="lead">Cover your Raspberry Pi for two seconds. <i>Ding, ding.</i> The radio changes station.</p>
+        <div class="actions">
+          <a class="primary" href="#install">Get started <svg class="icon"><use href="#down"/></svg></a>
+          <button id="play" class="listen" type="button" hidden><span class="play-icon"><svg class="icon"><use href="#sound"/></svg></span><span id="play-text">Play demo</span></button>
+        </div>
+        <p class="requirements">No extra hardware <b>·</b> C11 <b>·</b> MIT license</p>
+      </div>
+      <figure class="instrument" id="instrument">
+        <button id="touch" type="button" disabled aria-label="Play the two-second cover demo with sound and change the illustrated radio station">
+          <img class="pose" id="pose" width="1080" height="1080" src="assets/hand/00.webp" fetchpriority="high" alt="A hand in a golden sweater reaches over a Raspberry Pi in a red case.">
+          <svg class="ripples" aria-hidden="true" viewBox="0 0 110 86">
+            <path d="M11 26Q55-10 99 26M26 43Q55 19 84 43M41 60Q55 48 69 60"/>
+            <circle cx="55" cy="76" r="6"/>
+          </svg>
+          <svg class="sparks" viewBox="0 0 72 62" aria-hidden="true"><path d="M5 23 9 5M22 30 43 7M35 44l28-11"/></svg>
+          <span class="ding" aria-hidden="true">ding!</span><span class="ding second" aria-hidden="true">ding!</span>
+          <svg class="duration" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="22"/><circle id="progress" cx="26" cy="26" r="22" pathLength="100"/></svg>
+        </button>
+        <figcaption class="radio" aria-live="polite" aria-atomic="true">
+          <img id="album" src="assets/classical.svg" width="51" height="51" alt="">
+          <span><small>Now playing</small><strong id="station">Classical</strong></span>
+          <span class="equalizer" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        </figcaption>
+        <noscript><p class="fallback">A two-second cover would switch this radio from classical to jazz.</p></noscript>
+      </figure>
+    </section>
+    <section class="frame story" id="how">
+      <div class="explain">
+        <p class="eyebrow">01 / The trick</p>
+        <h2>It’s all in<br>the <em>dip.</em></h2>
+        <p>What if every Wi-Fi device could be a button? I tried it on my little internet radio. A hand over the antenna can weaken the signal just enough for the Pi to notice.</p>
+        <p>The filter learns the room as it goes. It looks for a quick drop that settles into a hold. A slow walk past the radio usually looks different.</p>
+      </div>
+      <div class="experiment" id="experiment" hidden>
+        <div class="chart-head"><span class="eyebrow">Simulated Wi-Fi</span><span id="verdict" aria-live="polite">Ready</span></div>
+        <svg id="chart" viewBox="0 0 520 230" role="img" aria-labelledby="plot-title plot-desc">
+          <title id="plot-title">A simulated change in Wi-Fi strength over time</title>
+          <desc id="plot-desc"></desc>
+          <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.35" fill="#d2cfc8"/></pattern>
+          <rect y="11" width="520" height="209" fill="url(#grid)"/>
+          <path id="ref" d="M3 60H517"/>
+          <path id="trace"/>
+          <g id="mark" visibility="hidden"><path d="M0 17V211"/><circle r="7"/></g>
+        </svg>
+        <div class="cases" role="group" aria-label="Try a simulated signal">
+          <button type="button" data-case="cover" aria-pressed="true">Cover</button>
+          <button type="button" data-case="walk" aria-pressed="false">Walk past</button>
+          <button type="button" data-case="offline" aria-pressed="false">Reconnect</button>
+        </div>
+        <p id="caption">The signal drops and stays low. After two seconds, the filter prints <code>press</code>.</p>
+        <p class="fineprint">The real C filter runs here in your browser. The demo uses made-up readings and never accesses your Wi-Fi.</p>
+      </div>
+      <div id="plain">
+        <h3>One cover, one press.</h3>
+        <p>The Pi learns its surroundings for about eleven seconds. After a press it waits for both a lift and a five-second pause. A lost connection resets unconfirmed gestures.</p>
+      </div>
+      <div class="notes">
+        <div><h3>Self-calibrating</h3><p>It keeps up to 24 seconds of recent signal history. The trigger moves with the background noise, even if you move the radio.</p></div>
+        <div><h3>One press per hold</h3><p>Leave your hand there as long as you like. It takes a lift and at least five seconds to arm the next press.</p></div>
+        <div><h3>Self-healing</h3><p>Wi-Fi went away? The reader keeps trying. Once Linux reconnects, it can learn the link again without a restart.</p></div>
+      </div>
+    </section>
+    <section id="benchmark" class="frame stats">
+      <div>
+        <p class="eyebrow">02 / On the Pi Zero 2 W</p>
+        <h2>How little<br>can it <em>use?</em></h2>
+      </div>
+      <div class="numbers">
+        <div class="big"><strong id="cpu">0.59%</strong><span>of one CPU core<br>at 20 reads a second</span></div>
+        <p id="cost">The filter keeps 2,880 bytes of state. We measured the whole command, including Wi-Fi reads, while the Pi streamed radio.</p>
+        <a class="link" href="https://github.com/stephansturges/raspberry-pi-wifi-button#benchmark">See the 20 and 40 Hz measurements <svg class="icon"><use href="#arrow"/></svg></a>
+      </div>
+    </section>
+    <div class="dark" id="install">
+      <section class="frame install">
+        <div>
+          <p class="eyebrow">03 / Give it a go</p>
+          <h2>Make your<br>own <em>button.</em></h2>
+          <p>Connect your Pi to Wi-Fi. With Git, Make, a C11 compiler and Linux headers installed, run these commands as a normal user.</p>
+          <p>Wait about 11 seconds for <code>Ready</code>. Cover the antenna end of the case for two seconds, then lift. Look for <code>press</code> in your terminal.</p>
+        </div>
+        <div class="terminal">
+          <div class="term-head"><span>Terminal</span><button type="button" id="copy-command" hidden><svg class="icon"><use href="#copy"/></svg><span aria-live="polite">Copy</span></button></div>
+          <pre><code id="commands">git clone https://github.com/stephansturges/raspberry-pi-wifi-button.git
+cd raspberry-pi-wifi-button
+make
+./wifi-button --sensitivity <span id="factor">1</span> wlan0</code></pre>
+          <div class="tuner" id="tuner" hidden>
+            <label for="gain">Sensitivity <output id="gain-label" for="gain">1×</output></label>
+            <input id="gain" type="range" min="0.5" max="2" step="0.05" value="1">
+            <div class="scale"><span>0.5× &nbsp; Fewer triggers</span><span>Lighter covers &nbsp; 2×</span></div>
+          </div>
+          <p>Start at 1×. Try 2× for a lighter touch, or turn it down if a walk past sets it off.</p>
+        </div>
+      </section>
+    </div>
+    <section class="frame finish">
+      <h2>One little <em>press.</em><br>Then what?</h2>
+      <div><p>I wired the output to two dings and the next radio station. The program itself prints one word, <code>press</code>. You decide what it does.</p>
+        <p>This experiment needs a driver that reports signal strength. Cases and rooms vary, and movement can fool it. Try a reversible action first.</p>
+        <a class="link" href="https://github.com/stephansturges/raspberry-pi-wifi-button#use-the-output">Connect your own action <svg class="icon"><use href="#arrow"/></svg></a>
+      </div>
+    </section>
+  </main>
+  <footer class="frame"><a class="brand" href="#top"><img src="assets/button.svg" alt="" width="32" height="32">Wi-Fi Button</a>
+    <span>Made by <a href="https://github.com/stephansturges">Stephan Sturges</a></span>
+    <a class="link" href="https://github.com/stephansturges/raspberry-pi-wifi-button/blob/main/LICENSE">MIT license <svg class="icon"><use href="#arrow"/></svg></a>
+  </footer>
+</body>
+</html>

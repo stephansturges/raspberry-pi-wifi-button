@@ -1,5 +1,7 @@
 # Raspberry Pi Wi-Fi Button
 
+[![Cover the Raspberry Pi to change the station. Play the interactive demo.](docs/assets/share.jpg)](https://stephansturges.github.io/raspberry-pi-wifi-button/)
+
 **What if the button was already in the box?** Put your hand over a Raspberry
 Pi for two seconds and run a local action. I built this to change stations on
 a little internet radio. Two dings and the quartet gives way to jazz.
@@ -14,16 +16,18 @@ Tested on a Raspberry Pi Zero 2 W running 64-bit Linux while streaming radio.
 This is experimental. The enclosure, antenna position, access point and
 driver matter. Movement can look like a press. Stick to reversible actions.
 
+[Play the radio demo](https://stephansturges.github.io/raspberry-pi-wifi-button/) · [Adjust sensitivity](#tune-the-feel) · [Pi Zero 2 W benchmark](#benchmark)
+
 ## Try it on a Pi
 
-With the Pi connected to Wi-Fi, build with a C11 compiler, Make and Linux
+With the Pi connected to Wi-Fi, build with Git, a C11 compiler, Make and Linux
 development headers. Run as a normal user.
 
 ```sh
 git clone https://github.com/stephansturges/raspberry-pi-wifi-button.git
 cd raspberry-pi-wifi-button
 make
-./wifi-button wlan0
+./wifi-button --sensitivity 1 wlan0
 ```
 
 Leave the lid clear for about 11 seconds until you see `Ready`. Bring your
@@ -54,6 +58,9 @@ guard stay the same. A floor just above a single signal tick protects against
 rounding noise, so 2× does not guarantee that half a hand will work.
 Try several covers and a few walk-bys before connecting an action.
 
+The radio animation shows one use of the button. The standalone command
+prints the event. You supply the action, sound or radio controls.
+
 ## Use the output
 
 Only presses go to stdout. Status goes to stderr. To observe events with
@@ -79,13 +86,51 @@ to notice roaming. It never writes the identifier to output.
   that level settles, the filter can accept a small additional dip even
   when someone is standing beside the box.
 * After a two-second hold the filter compares the fit of a sudden step
-  with that of a gradual fade. It checks the depth and consistency of the
-  hold relative to local variation. A release must recover from the
+  and a short settling movement with that of a gradual fade. The movement
+  can begin before the trigger level is crossed, for example when you
+  approach the box and immediately cover it. The filter also checks
+  how deep and steady the hold is compared with local variation. A release must recover from the
   measured covered level. A timer alone cannot release a held button.
 * There is no absolute trigger level in dBm. The reader retries while
   disconnected. Startup and access point changes start a fresh calibration.
   An interruption cancels an unconfirmed press. A confirmed hold stays
   latched across a sampling gap, so reconnecting alone cannot press again.
+
+## Benchmark
+
+**About 0.59% of one CPU core** at the default 20 Hz on a Raspberry Pi
+Zero 2 W Rev 1.0, while it streamed internet radio over Wi-Fi.
+
+| Standalone command | CPU, one core | Private memory | Resident memory¹ | Filter state |
+| --- | ---: | ---: | ---: | ---: |
+| 20 Hz, default | 0.593% | 108 KiB | 1,220 KiB | 2,880 bytes |
+| 40 Hz, optional | 1.149% | 108–112 KiB | 1,216 KiB | 5,536 bytes |
+
+¹ Resident memory includes shared pages. Filter state is the size of one
+C object within the process. It fell from 5,976 to 2,880 bytes at 20 Hz
+by storing whole signal readings as bytes and quantizing the history.
+The 40 Hz build fits in less space than the original 20 Hz filter.
+
+**Method.** 64-bit Linux 6.12.47, GCC 12.2, `-O2`, default 1× sensitivity.
+Each run started a fresh process, waited for `Ready`, then measured 90 s.
+The order was 20, 40, 40, 20 Hz. The four CPU times were 0.5306, 1.0459,
+1.0220 and 0.5366 seconds. No presses occurred in the benchmark processes.
+The table reports mean CPU time divided by wall time, plus end-of-run
+memory from Linux `smaps_rollup`. It includes the command's Wi-Fi reads.
+The separate radio controller, player, diagnostic reader and action
+handlers are outside the measured process. Electrical power in watts was
+not measured.
+
+The extra reads can capture short changes, depending on how quickly the
+driver updates its estimate. They also cost CPU. Try 20 Hz first.
+To reproduce on Linux, optionally use Python 3.8+ for the measurement
+script. It runs the command without connecting an action.
+
+```sh
+make wifi-button wifi-button-40
+python3 benchmark.py ./wifi-button
+python3 benchmark.py ./wifi-button-40
+```
 
 ## Replay a signal
 
@@ -105,10 +150,10 @@ awk 'BEGIN {
 [The portable C11 filter](wifi_button.h) requires only `wifi_button.c` and
 the C math library. It allocates one fixed-size object per link at startup
 and does no heap allocation per reading. On the tested 64-bit Pi the object
-occupies 5,968 bytes. Query `wb_bytes()` for the size on your platform.
+occupies 2,880 bytes in the default build. Query `wb_bytes()` for the size on your platform.
 
 For your own signal source, create a button with `wb_create(hz)` at 5, 10
-or 20 Hz. Optionally call `wb_set_sensitivity(button, 2.0)` before the first
+or 20 Hz. For 40 Hz, compile all translation units with `-DWB_HZ=40`. Optionally call `wb_set_sensitivity(button, 2.0)` before the first
 sample. Feed `wb_feed(button, monotonic_seconds, dbm)` at that cadence.
 Call `wb_reset` on an access point change. Use only `WB_PRESS` to trigger
 actions. Free the object with `wb_destroy`.
@@ -126,7 +171,15 @@ the action finishes or fails. Use the same monotonic clock. The five-second
 guard then starts at completion. Use a single owning thread for all calls
 on a given button.
 
+## Website
+
+The static site is in [docs](docs). Its interactive signal plot feeds
+synthetic readings through a WebAssembly build of the C filter. Run
+`make demo` with Zig 0.14.1 to rebuild it, then serve `docs` over HTTP.
+The radio animation and its two notes work locally in the browser.
 
 ## License
 
-[MIT](LICENSE) © 2026 Stephan Sturges.
+[MIT](LICENSE) © 2026 Stephan Sturges. The site bundles Inter Tight and
+IBM Plex Mono under the [SIL Open Font License](docs/assets/fonts).
+See [notices](docs/assets/NOTICE.txt) for the WebAssembly runtime components.
