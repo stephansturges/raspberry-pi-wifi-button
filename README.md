@@ -302,15 +302,21 @@ The full replay also tests lift and rearming.
 | Busy room, 20 min | 98721 | 248/418 | 249/418 |
 | Later, 15 min | 21560 | 119/310 | 119/310 |
 | Quiet room, 8 min | 14779 | 82/163 | 82/163 |
-| **Total** | | **449/891** | **450/891** |
+| Fresh quiet recording, 7 min 48 s | 121017 | 81/159 | 81/159 |
+| Empty house, 10 min | 181703 | 128/205 | 127/205 |
+| **Total** | | **658/1,255** | **658/1,255** |
 
-Both used the first ten minutes of the busy-room recording for training.
-Both made **zero** presses on the three untouched clips. Each also
-triggered 17 times too early and 5 extra times on the simulated passes.
-An earlier draw sequence favored the standard trainer by four. On a
-fresh quiet clip the two tied at 81/159. The backgrounds repeat, and
-generated covers can't establish real touch accuracy. We kept the
-standard trainer. The experiment is excluded from the live listener.
+Both trained at 2× on the same first ten minutes of the busy-room
+recording. Each made **zero** presses on all five untouched clips.
+On the simulated passes each triggered 21 times too early and 5 extra
+times. Motion gained one detection in the busy room and lost one in
+the empty house. An earlier draw sequence favored the standard trainer
+by four on the first three clips.
+
+The backgrounds repeat, and generated covers can't establish real
+touch accuracy. Both trainers also detected the same ten tagged touches
+in four earlier development recordings. We kept the standard trainer.
+The experimental trainer is excluded from the live listener.
 [Try a new hand in your browser](https://stephansturges.github.io/raspberry-pi-wifi-button/#experiment).
 
 ## Use the output
