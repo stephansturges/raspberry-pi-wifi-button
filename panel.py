@@ -83,6 +83,18 @@ def frontend(addr, channel):
         ('/','text/html; charset=utf-8','panel.html'),
         ('/panel.css','text/css; charset=utf-8','panel.css'),
         ('/panel.js','text/javascript; charset=utf-8','panel.js'))}
+    # Share the project artwork offline. Packaged installations can flatten
+    # these files next to panel.py. No request path is used to open a file.
+    art = BASE/'docs'/'assets'
+    for name,mime in (
+            ('button.svg','image/svg+xml'), ('hand/00.webp','image/webp'),
+            ('fonts/inter-tight-normal.woff2','font/woff2'),
+            ('fonts/inter-tight-italic.woff2','font/woff2'),
+            ('fonts/plex-mono.woff2','font/woff2'),
+            ('fonts/Inter-Tight-OFL.txt','text/plain; charset=utf-8'),
+            ('fonts/IBM-Plex-Mono-OFL.txt','text/plain; charset=utf-8')):
+        file = art/name if art.is_dir() else BASE/('panel-'+Path(name).name)
+        assets['/assets/'+name] = (mime, file.read_bytes())
     token = secrets.token_urlsafe(24)
     auth = ('Bearer '+token).encode()
     hello = secrets.token_hex(8)
@@ -129,7 +141,7 @@ def frontend(addr, channel):
             self.send_header('Cross-Origin-Resource-Policy','same-origin')
             self.send_header('Content-Security-Policy',
                 "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-                "connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
+                "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
             self.end_headers()
             self.wfile.write(body)
         def valid_host(self):
@@ -201,7 +213,7 @@ def frontend(addr, channel):
     httpd.serve_forever()
 
 
-def serve(device, interface):
+def serve(device, interface, *, watch_stdin=False):
     """Trusted device controller and unprivileged HTTP, connected by JSON only."""
     address=link(interface)
     one,two=socket.socketpair(socket.AF_UNIX,socket.SOCK_SEQPACKET)
@@ -234,8 +246,14 @@ def serve(device, interface):
     try:
         panel=Panel(device)
         one.settimeout(2)
+        # A noninteractive SSH launcher keeps a pipe open for this session.
+        # EOF (or unexpected input) ends it even without a terminal hangup.
+        inputs=[one,0] if watch_stdin else [one]
         while True:
-            if select.select([one],[],[],device.tick)[0]:
+            readable=select.select(inputs,[],[],device.tick)[0]
+            if 0 in readable:
+                break
+            if one in readable:
                 data=one.recv(1025)
                 if not data:
                     break
@@ -356,12 +374,19 @@ class Panel:
             p=399-round((tail-t)*20)
             if p>=0:
                 graph[p]=y
+        # A display-only summary of the middle 80% of plotted readings.
+        # Keep missing data distinct from a genuinely flat signal.
+        values=sorted(y for y in graph if y is not None)
+        spread=None
+        if live and len(values)>=40:
+            last=len(values)-1
+            spread=values[(9*last+5)//10] - values[(last+5)//10]
         rec=None
         if self.mode:
             rec=dict(mode=self.mode,sec=int(now-self.start),samples=self.samples,gaps=self.gaps,
                      events=sum(r.get('epoch',0)>=self.epoch for r in self.bank.values()),
                      limit=self.limit)
-        return dict(device=self.dev.name,live=live,phase=self.phase,graph=graph,
+        return dict(device=self.dev.name,live=live,phase=self.phase,graph=graph,spread=spread,
                     gain=self.dev.gain,room=self.room,draft=self.pending,rec=rec,
                     message=self.message,review=bool(self.profile),ai=self.dev.ai,
                     total=len(self.bank),todo=len(self.queue),training=self.training,checks=self.checks,

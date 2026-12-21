@@ -75,9 +75,13 @@ numeric link as a QR code when the device has `libqrencode.so.4`, plus copy
 buttons for both links. A second connected address confirms that the other
 screen got through. Guest networks sometimes isolate clients.
 
-1. **Live signal** shows the last 20 seconds. Leave the device clear while
-   it learns its surroundings. The slider changes one number from 0.5× to
-   2×. Choose **Apply sensitivity** when you want to save it.
+1. **Live signal** shows the last 20 seconds. **Stability** reports the
+   spread in dB between the 10th and 90th percentiles of the plotted
+   readings. A lower number means steadier Wi-Fi. The readout skips gaps
+   and stays blank until 40 readings are available or whenever the signal
+   is offline. It has no effect on detection. Leave the device clear while
+   it learns its surroundings. Move **Sensitivity** from 0.5× to 2× and
+   choose **Apply sensitivity** when you want to save it.
 2. **Room noise** means fluctuations in Wi-Fi strength. There is no microphone.
    Walk past and move around normally without covering the case. Pick a timer
    or stop whenever you like. You can continue a draft across sessions.
@@ -93,6 +97,10 @@ screen got through. Guest networks sometimes isolate clients.
    refuses to apply a new filter that misses a checking example. Unknown
    and unsure labels are ignored. You can restore the previous filter or
    go back to room AI alone.
+
+The page uses the logo, hand illustration and fonts bundled in `docs/assets`.
+Keep that folder with the source when copying the project to a device.
+The panel works without internet access.
 
 Keep the terminal and a screen open. Recording stops after 30 seconds with
 no connected screen. Use the power icon to close the panel for everyone.

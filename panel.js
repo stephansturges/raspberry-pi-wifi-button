@@ -27,6 +27,7 @@ function end(title,description){
   try {sessionStorage.removeItem('buttonSession');} catch (_) {}
   key='';
   show('workspace',false);
+  show('tabs',false);
   show('welcome',true);
   show('share',false);
   show('quit',false);
@@ -54,34 +55,43 @@ function plot(el,points,clip=false){
   if(el.hidden || !el.clientWidth) return;
   const w=el.clientWidth,h=el.clientHeight;
   const scale=Math.min(devicePixelRatio||1,3);
-  el.width=Math.round(w*scale);
-  el.height=Math.round(h*scale);
+  const width=Math.round(w*scale),height=Math.round(h*scale);
+  if(el.width!==width||el.height!==height){el.width=width;el.height=height;}
   const c=el.getContext('2d');
-  c.scale(scale,scale);
+  c.setTransform(scale,0,0,scale,0,0);
+  c.clearRect(0,0,w,h);
   const valid=points.filter(Number.isFinite);
-  let min=valid.length?Math.min(...valid):-60,max=valid.length?Math.max(...valid):-40;
-  const center=(min+max)/2;
-  const half=Math.max(clip?3:5,Math.ceil((max-min)/2)+1);
-  min=Math.floor(center)-half;
-  max=Math.ceil(center)+half;
-  const px=i=>5+(w-10)*i/(points.length-1);
-  const py=v=>8+(h-16)*(max-v)/(max-min);
+  const lo=valid.length?Math.min(...valid):-60,hi=valid.length?Math.max(...valid):-40;
+  const half=Math.max(clip?3:6,Math.ceil((hi-lo)/2)+1);
+  let center=Math.round((lo+hi)/2);
+  // Avoid shifting the axis for every one-decibel change in the live trace.
+  if(!clip && valid.length){
+    if(plot.range && plot.range.half===half &&
+        lo>plot.range.center-half && hi<plot.range.center+half) center=plot.range.center;
+    plot.range={center,half};
+  }
+  const min=center-half,max=center+half;
+  const px=i=>32+(w-42)*i/Math.max(1,points.length-1);
+  const py=v=>10+(h-20)*(max-v)/(max-min);
+  c.font='500 11px "IBM Plex Mono", monospace';c.fillStyle='#625f59';
+  c.textBaseline='middle';
   c.lineWidth=1;
   for(let i=0;i<=(clip?4:8);i++){
-    const x=5+(w-10)*i/(clip?4:8);
-    c.strokeStyle=clip&&i===2?'#ffffff70':'#efffdd16';
+    const x=32+(w-42)*i/(clip?4:8);
+    c.strokeStyle=clip&&i===2?'#19191590':'#19191513';
     c.setLineDash(clip&&i===2?[3,4]:[]);
-    c.beginPath();c.moveTo(x,8);c.lineTo(x,h-8);c.stroke();
+    c.beginPath();c.moveTo(x,10);c.lineTo(x,h-10);c.stroke();
   }
   c.setLineDash([]);
   for(let i=0;i<=4;i++){
-    const y=8+(h-16)*i/4;
-    c.strokeStyle='#efffdd20';
-    c.beginPath();c.moveTo(5,y);c.lineTo(w-5,y);c.stroke();
+    const y=10+(h-20)*i/4;
+    c.strokeStyle='#1919151c';
+    c.beginPath();c.moveTo(32,y);c.lineTo(w-10,y);c.stroke();
+    if(i%2===0 && valid.length) c.fillText(max-i*half/2,1,y);
   }
   const shade=c.createLinearGradient(0,0,0,h);
-  shade.addColorStop(0,'#c7fa7166');shade.addColorStop(1,'#c7fa7100');
-  c.lineWidth=2.15;c.lineJoin='round';c.lineCap='round';
+  shade.addColorStop(0,'#e4174948');shade.addColorStop(1,'#e4174900');
+  c.lineWidth=2.3;c.lineJoin='round';c.lineCap='round';
   let i=0;
   while(i<points.length){
     if (!Number.isFinite(points[i])){i++;continue;}
@@ -90,19 +100,17 @@ function plot(el,points,clip=false){
     while(++i<points.length && Number.isFinite(points[i])) {
       c.lineTo(px(i),py(points[i]));
     }
-    c.strokeStyle='#d5fe83';c.stroke();
-    c.lineTo(px(i-1),h-7);c.lineTo(px(start),h-7);c.closePath();
+    c.strokeStyle='#e41749';c.stroke();
+    c.lineTo(px(i-1),h-10);c.lineTo(px(start),h-10);c.closePath();
     c.fillStyle=shade;c.fill();
   }
   if(valid.length && Number.isFinite(points.at(-1))){
     const x=px(points.length-1),y=py(points.at(-1));
     for(const radius of [8,4]){
-      c.fillStyle=radius===4?'#d5fe83':'#c7fa7140';
+      c.fillStyle=radius===4?'#e41749':'#e4174930';
       c.beginPath();c.arc(x,y,radius,0,Math.PI*2);c.fill();
     }
   }
-  c.font='11px ui-monospace, monospace';c.fillStyle='#c2d5c6';
-  c.fillText(max,10,19);c.fillText(min,10,h-12);
 }
 function slider(){
   const v=Number($('gain').value);
@@ -134,6 +142,9 @@ function render(s){
   state=s;
   show('welcome',false);
   show('workspace',true);
+  show('tabs',true);
+  show('share',true);
+  show('quit',true);
   put('host',s.device+'.local');
   document.title=s.device+' · Wi-Fi Button';
   const ready=s.live && [1,2].includes(s.phase);
@@ -141,6 +152,8 @@ function render(s){
   const phase=['Learning…','Ready','Checking dip','Release / cooldown'][s.phase];
   put('statusText',!s.live?'Signal unavailable':s.rec?'Recording':phase);
   put('db',s.live?String(s.graph.at(-1)).replace('-','−'):'—');
+  put('spread',s.spread??'—');
+  $('graph').setAttribute('aria-label',s.live?'Wi-Fi strength over the last 20 seconds, now '+s.graph.at(-1)+' dBm':'Wi-Fi signal unavailable');
   plot($('graph'),s.graph);
   put('model',s.ai?(s.review?'AI + labels':'Local AI'):'Classic');
   put('clients',s.peers+' connected '+(s.peers===1?'device':'devices'));
@@ -237,7 +250,8 @@ async function poll(){
       put('welcomeText','Keep the device and this screen on the same Wi-Fi. Reconnecting…');
       put('statusText','Reconnecting…');
       $('status').classList.add('wait');
-      show('workspace',false);show('welcome',true);$('dialog').close();
+      show('workspace',false);show('tabs',false);show('share',false);show('quit',false);
+      show('welcome',true);$('dialog').close();
     }
   }finally{inflight=false;}
 }
@@ -270,12 +284,15 @@ function changeTab(value){
   $('liveTab').setAttribute('aria-pressed',String(!value));
   $('reviewTab').setAttribute('aria-pressed',String(value));
   show('live',!value);show('reviews',value);
+  show('liveHeading',!value);show('reviewHeading',value);
   if(value){
     onlyNew=state.todo>0;
     run(()=>loadCard(0));
   }else plot($('graph'),state.graph);
 }
 $('liveTab').onclick=$('try').onclick=()=>changeTab(false);
+$('spreadHelp').onclick=()=>modal('Signal stability',
+  'A smaller spread means steadier Wi-Fi. This is the difference between the 10th and 90th percentiles of the last 20 seconds of readings. It ignores gaps and appears after 40 valid readings. It does not change sensitivity.');
 $('reviewTab').onclick=()=>changeTab(true);
 $('showAll').onclick=()=>run(async()=>{onlyNew=!onlyNew;await loadCard(0);});
 $('back').onclick=()=>run(()=>loadCard(card.index-1));
