@@ -89,9 +89,11 @@ screen got through. Guest networks sometimes isolate clients.
    need two, at 1.5× four, and at 2× eight. Apply the room model to enable
    local AI. Discard the draft if someone deliberately covered the device.
 3. **Practice covers** is silent. Try a light, quick cover for two seconds,
-   lift and let the button rearm. **Review** shows one possible press at a
-   time. Choose **Cover**, **Accident** or **Unsure**. Use **All candidates**
-   to revisit an answer. Keep some examples for checking only.
+   lift and let the button rearm. **Was that you?** shows up to ten of
+   today's most recent candidates, newest first. The list resets at midnight
+   on the device. **New only** shows unanswered cards within that same ten.
+   Choose **Cover**, **Accident** or **Unsure**. Use **All today** to revisit
+   an answer. Older labels stay available for training and checking.
 4. **Train & compare** uses the recorded labels on this device. Check both
    the examples used to fit it and the ones you kept separate. The panel
    refuses to apply a new filter that misses a checking example. Unknown

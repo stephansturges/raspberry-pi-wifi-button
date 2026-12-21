@@ -205,6 +205,7 @@ function render(s){
     $('useRoom').disabled=!enough||!ready;
   }
   show('todo',s.todo>0);
+  show('showAll',s.total>0);
   put('todo',s.todo);
   put('trainCount',s.training);
   put('checkCount',s.checks);
@@ -215,7 +216,7 @@ function render(s){
   show('undoLabel',s.undoLabels);
   $('reviewTab').disabled=!!s.rec;
   if(s.rec && reviewing) changeTab(false);
-  if(reviewing && previous && s.revision!==previous.revision && !busy) run(()=>loadCard(card?.index||0));
+  if(reviewing && previous && s.revision!==previous.revision && !busy) run(()=>loadCard(0,card?.key));
 }
 function modal(title,text,action,accept){
   put('modalHeading',title);
@@ -258,13 +259,13 @@ async function poll(){
 function act(op,extra={}){
   return run(async()=>{render(await request(op,extra));});
 }
-async function loadCard(index){
-  const item=await request('card',{onlyNew,index});
+async function loadCard(index,anchor){
+  const item=await request('card',{onlyNew,index,anchor});
   if(!reviewing) return;
   card=item;
   show('one',!!card.count);
   show('noRows',!card.count);
-  put('showAll',onlyNew?'All candidates':'New only');
+  put('showAll',onlyNew?'All today':'New only');
   if(!card.count)return;
   const r=card.card;
   put('position',(card.index+1)+' / '+card.count+'  ·  '+r.name);
@@ -295,14 +296,15 @@ $('spreadHelp').onclick=()=>modal('Signal stability',
   'A smaller spread means steadier Wi-Fi. This is the difference between the 10th and 90th percentiles of the last 20 seconds of readings. It ignores gaps and appears after 40 valid readings. It does not change sensitivity.');
 $('reviewTab').onclick=()=>changeTab(true);
 $('showAll').onclick=()=>run(async()=>{onlyNew=!onlyNew;await loadCard(0);});
-$('back').onclick=()=>run(()=>loadCard(card.index-1));
-$('next').onclick=()=>run(()=>loadCard(card.index+1));
+$('back').onclick=()=>run(()=>loadCard(-1,card.key));
+$('next').onclick=()=>run(()=>loadCard(1,card.key));
 for(const btn of document.querySelectorAll('[data-answer]')){
   btn.onclick=()=>run(async()=>{
     const index=card.index;
     const updated=await request('label',{key:card.key,revision:card.revision,label:JSON.parse(btn.dataset.answer),reserve:$('reserve').checked});
     render(updated);
-    await loadCard(onlyNew?index:index+1);
+    if(onlyNew) await loadCard(index);
+    else await loadCard(1,card.key);
     toast('Saved on '+state.device+'.');
   });
 }

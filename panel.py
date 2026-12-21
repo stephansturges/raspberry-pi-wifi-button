@@ -1,5 +1,7 @@
 """Opt-in local Wi-Fi Button controls. No service, downloads or permanent port."""
 from collections import deque
+from datetime import date
+from heapq import nlargest
 from pathlib import Path
 import base64
 import ipaddress
@@ -21,6 +23,7 @@ atomic, labelled, prediction = (labels[k] for k in ('atomic', 'labelled', 'predi
 Review = labels['Review']
 CLOCK = time.monotonic
 IDLE, LOST = 600, 30
+REVIEW_LIMIT = 10
 
 
 def link(interface):
@@ -329,11 +332,16 @@ class Panel:
         self.room=profile_stats(self.dev.model)
         self.pending=profile_stats(self.draft) if self.draft.exists() else None
         self.profile=self.store.active()
-        self.queue=labels['unseen'](self.bank)
-        self.order=sorted(self.bank,key=lambda k:self.bank[k].get('epoch',0),reverse=True)
+        # Older labels still train and check the filter after their cards expire.
         self.checks=len(labelled(self.bank,True))
         self.training=len(labelled(self.bank))
         self.proposal=None
+        self.review_day=date.today()
+        today=(k for k,r in self.bank.items() if r.get('epoch') and
+               date.fromtimestamp(r['epoch'])==self.review_day)
+        self.order=nlargest(REVIEW_LIMIT,today,key=lambda k:self.bank[k]['epoch'])
+        # Filter within the same ten so answering cannot surface an older card.
+        self.queue=labels['unseen']({k:self.bank[k] for k in self.order})
         self.revision+=1
 
     def update(self):
@@ -389,7 +397,7 @@ class Panel:
         return dict(device=self.dev.name,live=live,phase=self.phase,graph=graph,spread=spread,
                     gain=self.dev.gain,room=self.room,draft=self.pending,rec=rec,
                     message=self.message,review=bool(self.profile),ai=self.dev.ai,
-                    total=len(self.bank),todo=len(self.queue),training=self.training,checks=self.checks,
+                    total=len(self.order),todo=len(self.queue),training=self.training,checks=self.checks,
                     canUndo=self.previous.exists(),undoLabels=self.store.backup.exists(),
                     revision=self.revision,standalone=self.dev.standalone)
 
@@ -552,6 +560,9 @@ class Panel:
 
     def request(self, req):
         self.last=CLOCK()
+        # Roll over even if the panel stays open with no new activity.
+        if self.review_day!=date.today():
+            self.refresh()
         op=req['op']
         if op=='state':
             return self.state()
@@ -570,6 +581,11 @@ class Panel:
             index=req.get('index',0)
             if type(index)!=int:
                 raise ValueError('Invalid card.')
+            # A new press can shift the list between seeing a card and clicking
+            # Next. Move relative to the visible card while it is still in range.
+            if 'anchor' in req:
+                anchor=req['anchor']
+                index=ids.index(anchor)+index if anchor in ids else 0
             index=max(0,min(index,len(ids)-1))
             key=ids[index]
             r=self.bank[key]
@@ -589,6 +605,8 @@ class Panel:
         elif op in ('gain','restore','apply-room'):
             self.configure(op,req.get('gain'))
         elif op=='label':
+            if req['key'] not in self.order:
+                raise ValueError('This candidate is no longer in today’s review.')
             row=self.bank[req['key']]
             value=req['label']
             if (value is not None and (type(value)!=int or value not in (0,1))) or type(req['reserve'])!=bool:

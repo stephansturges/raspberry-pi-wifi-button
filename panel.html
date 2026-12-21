@@ -131,7 +131,8 @@
     <section id="reviews" hidden aria-label="Review candidates">
       <div class="grid reviewGrid">
         <article class="card candidate">
-          <div class="line"><h2>Was that you?</h2><button id="showAll" class="text push">All candidates</button></div>
+          <div class="line"><h2>Was that you?</h2><button id="showAll" class="text push">All today</button></div>
+          <small>Up to 10 from today, newest first.</small>
           <div class="empty" id="noRows" hidden><h3>All caught up</h3><p>New candidates will appear here. Try a practice session for a few silent covers.</p><button id="try" class="outline">Go to live signal</button></div>
           <div id="one" hidden>
             <div class="line where"><button id="back" class="icon" aria-label="Previous candidate"><svg><use href="#backIcon"/></svg></button><span id="position"></span><button id="next" class="icon" aria-label="Next candidate"><svg class="reverse"><use href="#backIcon"/></svg></button></div>
@@ -149,7 +150,7 @@
         <article class="card personal">
           <div class="line"><h2>Personal filter</h2><span id="personal" class="pill push"></span></div>
           <p>A second check learns from the shape of your covers. It can block accidental presses that pass the room model.</p>
-          <dl><div><dt>For training</dt><dd id="trainCount"></dd></div><div><dt>For checking</dt><dd id="checkCount"></dd></div><div><dt>Unreviewed</dt><dd id="unknown"></dd></div></dl>
+          <dl><div><dt>For training</dt><dd id="trainCount"></dd></div><div><dt>For checking</dt><dd id="checkCount"></dd></div><div><dt>Unreviewed today</dt><dd id="unknown"></dd></div></dl>
           <button id="fit" class="primary wide">Train &amp; compare</button>
           <small>Use at least two covers and two accidents. You decide whether to apply the result.</small>
           <button id="unlabel" class="text">Use room model only</button>
