@@ -475,8 +475,9 @@ wb_button *wb_create(unsigned hz)
 
 unsigned wb_required(double factor)
 {
-    if (!isfinite(factor) || factor < .5 || factor > 2) return 0;
-    return factor <= 1 ? 2 : factor <= 1.5 ? 4 : 8;
+    if (!isfinite(factor) || factor < .5 || factor > 4) return 0;
+    /* Above 1x, require four real room dips per half step. */
+    return factor <= 1 ? 2 : 4 * (unsigned)ceil(2 * (factor - 1));
 }
 
 int wb_set_sensitivity(wb_button *b, double factor)

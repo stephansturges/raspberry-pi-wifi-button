@@ -142,12 +142,15 @@ function updateGain() {
   $('gain-label').textContent = gain.value + '×';
   $('factor').textContent = gain.value;
   $('cmd-mode').textContent = commandMode;
-  const [target,time] = gain.valueAsNumber <= 1 ? [2,'a few minutes'] :
-                        gain.valueAsNumber <= 1.5 ? [4,'10 minutes'] : [8,'30 minutes or more'];
-  $('advice').textContent = commandMode === 'ai' ?
-    'At '+gain.value+'×, collect at least '+target+' useful dips. Try '+time+' of movement. Keep going if the room is quiet.' :
-    'No recording needed. Wait about 11 seconds for Ready. Cover the antenna end for two seconds and lift when you see press.';
-  gain.style.setProperty('--fill', (gain.valueAsNumber-.5)*100/1.5 + '%');
+  const v=gain.valueAsNumber;
+  const target=v<=1?2:4*Math.ceil(2*(v-1));
+  const time=v<=1?'a few minutes':v<=1.5?'10 minutes':'30 minutes or more';
+  const advice=commandMode==='ai' ?
+    'Collect at least '+target+' useful dips. '+(v>2?'Record varied movement with the lid clear.':
+    'Try '+time+' of movement. Keep going if the room is quiet.') :
+    'No recording needed. Wait about 11 seconds for Ready. Cover for two seconds and lift when you see press.';
+  $('advice').textContent=(v>2?'Experimental. Ordinary movement may trigger presses. ':'')+advice;
+  gain.style.setProperty('--fill', (v-gain.min)*100/(gain.max-gain.min)+'%');
   gain.setAttribute('aria-valuetext',gain.value+' times');
   copyLabel.textContent = 'Copy';
 }
@@ -300,7 +303,7 @@ function signalLab(wb) {
 }
 async function startChart() {
   try {
-    const response = await fetch('assets/button.wasm?v=channels');
+    const response = await fetch('assets/button.wasm?v=range4');
     if (!response.ok) throw Error('Demo unavailable');
     const {instance} = await WebAssembly.instantiate(await response.arrayBuffer(),{});
     const wb = instance.exports;

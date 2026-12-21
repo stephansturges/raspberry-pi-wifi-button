@@ -72,13 +72,22 @@
           </div>
           <canvas id="graph" role="img" aria-label="Last 20 seconds of Wi-Fi strength"></canvas>
           <div class="axis"><span>20s ago</span><span>15s</span><span>10s</span><span>5s</span><span>Now</span></div>
+          <div class="line traceBar">
+            <div class="line feedback" id="feedback" role="status" aria-atomic="true">
+              <i aria-hidden="true"></i><span id="decision">Waiting for signal</span>
+            </div>
+            <div class="view push" role="group" aria-label="Chart display only">
+              <button id="smooth" aria-pressed="true" title="Soften the line without changing detection">Smooth</button>
+              <button id="raw" aria-pressed="false" title="Show the original Wi-Fi readings">Raw</button>
+            </div>
+          </div>
         </div>
         <article class="card tune">
           <div class="line"><h2>Sensitivity</h2><span class="push pill" id="model"></span></div>
           <div class="gain"><output id="gainValue" for="gain">—</output><span>×</span></div>
-          <input id="gain" aria-label="Button sensitivity" type="range" min="0.5" max="2" step="0.1" value="1">
-          <div class="ends"><span>Fewer triggers</span><span>Lighter touch</span></div>
-          <p id="hint"></p>
+          <input id="gain" aria-label="Button sensitivity" aria-describedby="hint" type="range" min="0.5" max="4" step="0.1" value="1">
+          <div class="ends"><span>0.5× · Fewer triggers</span><span>Lighter touch · 4×</span></div>
+          <p id="hint" aria-live="polite"></p>
           <button class="primary wide" id="saveGain">Apply sensitivity</button>
         </article>
       </div>
@@ -114,7 +123,7 @@
           <div class="metrics">
             <div><b id="timer"></b><small>Elapsed</small></div>
             <div><b id="samples"></b><small>Readings</small></div>
-            <div><b id="hits"></b><small>Candidates</small></div>
+              <div><b id="hits"></b><small>Presses detected</small></div>
             <div><b id="gaps"></b><small>Link changes or gaps</small></div>
           </div>
           <p id="recordTip" role="status"></p>
@@ -122,9 +131,10 @@
         <div class="line foot"><span id="detail"></span><button class="primary push" id="record"><i></i><span id="recordButton">Start recording</span></button></div>
       </article>
       <article id="draft" class="card" hidden>
-        <h2>Room recording</h2>
+        <div class="line"><h2>Room noise</h2><span class="pill">Draft</span></div>
+        <p id="purpose">Teach the button to ignore movement like this. If anyone covered the button during the recording, discard the draft.</p>
         <p id="result"></p>
-        <div class="line actions"><button class="primary" id="useRoom">Apply room model</button><button class="outline" id="discard">Discard draft</button></div>
+        <div class="line actions"><button class="primary" id="useRoom">Use this recording</button><button class="outline" id="discard">Discard draft</button></div>
       </article>
     </section>
 

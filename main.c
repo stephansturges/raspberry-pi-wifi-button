@@ -24,13 +24,14 @@ static int usage(int help)
 {
     fprintf(help ? stdout : stderr,
         "Usage: wifi-button [--mode classic|ai | --train] [--model FILE]\n"
-        "                   [--sensitivity 0.5..2] [--seconds N] [--review FILE] [interface | --replay]\n"
+        "                   [--sensitivity 0.5..4] [--seconds N] [--review FILE] [interface | --replay]\n"
         "Optional --review adds a labelled veto in AI mode only.\n"
         "No arguments in a terminal opens the chooser. Default: Classic, 1x, wlan0.\n"
         "Classic needs no recording. AI uses your local wifi-button.model.\n"
         "Train hands-off, walk past, then press Enter. Repeat to add more data.\n"
         "Use --seconds N for a timed training session, or Ctrl-C to finish early.\n"
-        "AI needs 2 useful dips up to 1x, 4 up to 1.5x and 8 up to 2x.\n"
+        "AI needs 2 dips through 1x. Above 1x, allow 4 per half step (8 at 2x, 24 at 4x).\n"
+        "Above 2x is experimental and may trigger on ordinary movement.\n"
         "Replay reads seconds and integer dBm from stdin at the build rate.\n"
         "Only accepted presses go to stdout. Training never fires actions.\n"
         "Build: %d Hz, %zu bytes of filter state.\n", WB_HZ, wb_bytes());
@@ -106,7 +107,7 @@ static int confirm(const char *prompt)
 static void progress(const struct wb_training *d, double sensitivity)
 {
     fprintf(stderr, "%" PRIu64 " samples (%.0f s). %.0f useful dips. "
-            "Minimum for %.2gx is %u.\n", d->samples, (double)d->samples/WB_HZ,
+            "Minimum for %gx is %u.\n", d->samples, (double)d->samples/WB_HZ,
             d->gram[0], sensitivity, wb_required(sensitivity));
 }
 
@@ -223,8 +224,8 @@ static int choose(enum mode *mode, double *sensitivity)
     }
     if (*mode != CLASSIC)
         fputs("Higher sensitivity needs more examples. 1x needs 2 useful dips, "
-              "1.5x needs 4 and 2x needs 8.\n", stderr);
-    fputs("Sensitivity 0.5 to 2 [1]: ", stderr);
+              "1.5x needs 4, 2x needs 8, 3x needs 16 and 4x needs 24.\n", stderr);
+    fputs("Sensitivity 0.5 to 4 (above 2 is experimental) [1]: ", stderr);
     if (!fgets(line, sizeof line, stdin)) return -1;
     if (*line != '\n') {
         char extra;
@@ -282,6 +283,8 @@ int main(int argc, char **argv)
     struct wb_training data = {0};
     struct wb_model model = {0};
     unsigned need = wb_required(sensitivity);
+    if (sensitivity > 2)
+        fputs("Experimental sensitivity. Ordinary movement may trigger presses.\n", stderr);
     if (mode != CLASSIC) {
         if (wb_profile_load(path, &data, &model)) {
             if (errno != ENOENT) { perror(path); return EXIT_FAILURE; }
@@ -304,7 +307,7 @@ int main(int argc, char **argv)
         if (learn(path, &data, &model, sensitivity, from_file, seconds, r)) goto done;
     }
     if (mode != CLASSIC && model.examples < need) {
-        fprintf(stderr, "AI at %.2gx needs %u useful dips. Found %" PRIu64 " in %s.\n"
+        fprintf(stderr, "AI at %gx needs %u useful dips. Found %" PRIu64 " in %s.\n"
                 "Run --train with the same profile to add movement or use --mode classic.\n",
                 sensitivity, need, model.examples, path);
         rc = 2;
@@ -324,9 +327,9 @@ int main(int argc, char **argv)
     }
     if (review_path) fprintf(stderr,"Labelled filter active from %s.\n",review_path);
     if (mode == AI)
-        fprintf(stderr, "AI at %.2gx, %" PRIu64 " local examples from %s.\n",
+        fprintf(stderr, "AI at %gx, %" PRIu64 " local examples from %s.\n",
                 sensitivity, model.examples, path);
-    else fprintf(stderr, "Classic at %.2gx.\n", sensitivity);
+    else fprintf(stderr, "Classic at %gx.\n", sensitivity);
     if (from_file) rc = replay(b, 0) ? EXIT_FAILURE : EXIT_SUCCESS;
     else {
         fputs("Leave the Pi clear while it learns the local signal...\n", stderr);

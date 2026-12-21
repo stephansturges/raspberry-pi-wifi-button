@@ -126,7 +126,7 @@ int main(int argc, char **argv)
     }
     if (argc==5) {
         gain = strtod(argv[4],&end);
-        if (*end || !wb_required(gain)) fail("Sensitivity must be 0.5 to 2.");
+        if (*end || !wb_required(gain)) fail("Sensitivity must be 0.5 to 4.");
     }
     struct wb_model model[METHODS];
     train(argv[1],gain,model);

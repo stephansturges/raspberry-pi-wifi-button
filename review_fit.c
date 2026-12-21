@@ -32,7 +32,13 @@ int main(void)
     if (ferror(stdin)) { perror("labels"); goto done; }
     struct wb_review r;
     if (wb_review_fit(row,n,&r)) {
-        fputs("Need two covers and two accidents with distinguishable signals. No model written.\n",stderr);
+        size_t covers = 0;
+        for (size_t i = 0; i < n; ++i) covers += row[i].press;
+        if (covers < 2 || n-covers < 2)
+            fputs("Label at least two covers and two accidents for training.\n",stderr);
+        else
+            fputs("The personal filter could not separate every cover from every accident. "
+                  "Their Wi-Fi signals may look alike. Check any uncertain labels.\n",stderr);
         goto done;
     }
     if (printf("WBR1 %.17g %.17g %.17g %.17g\n",r.weight[0],r.weight[1],r.weight[2],r.cutoff) > 0 &&

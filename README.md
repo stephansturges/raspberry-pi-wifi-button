@@ -75,19 +75,26 @@ numeric link as a QR code when the device has `libqrencode.so.4`, plus copy
 buttons for both links. A second connected address confirms that the other
 screen got through. Guest networks sometimes isolate clients.
 
-1. **Live signal** shows the last 20 seconds. **Stability** reports the
-   spread in dB between the 10th and 90th percentiles of the plotted
-   readings. A lower number means steadier Wi-Fi. The readout skips gaps
-   and stays blank until 40 readings are available or whenever the signal
-   is offline. It has no effect on detection. Leave the device clear while
-   it learns its surroundings. Move **Sensitivity** from 0.5× to 2× and
-   choose **Apply sensitivity** when you want to save it.
+1. **Live signal** shows the last 20 seconds. Leave the device clear until
+   **Button ready** appears. **Checking dip** means the button is waiting
+   for a hold. **Press detected** flashes for three seconds and marks that
+   instant on the chart. **Filtered out** means the personal filter vetoed
+   a candidate. Switch between **Smooth** and **Raw** to inspect the trace.
+   Both views leave gaps in place. Detection and the dBm readout always use
+   the original readings. **Stability** shows their 10th to 90th percentile
+   spread in dB. Lower is steadier. It stays blank while offline or with
+   fewer than 40 valid readings. Choose **Apply sensitivity** to save a
+   setting from 0.5× to 4×. Above 2× is experimental.
 2. **Room noise** means fluctuations in Wi-Fi strength. There is no microphone.
    Walk past and move around normally without covering the case. Pick a timer
    or stop whenever you like. You can continue a draft across sessions.
-   Look for useful dips, since a quiet hour may provide none. At 1× you
-   need two, at 1.5× four, and at 2× eight. Apply the room model to enable
-   local AI. Discard the draft if someone deliberately covered the device.
+   Stopping saves a draft. Choose **Use this recording** to review what
+   will change. **Enable room AI** switches Classic to AI.
+   **Update room AI** adds the draft to what your button learns to ignore.
+   Both keep your saved sensitivity and personal labels. Leave the button
+   clear for about 11 seconds as it recalibrates. **Undo last calibration**
+   restores the previous profile and sensitivity. Discard a draft if
+   someone deliberately covered the device.
 3. **Practice covers** is silent. Try a light, quick cover for two seconds,
    lift and let the button rearm. **Was that you?** shows up to ten of
    today's most recent candidates, newest first. The list resets at midnight
@@ -96,9 +103,10 @@ screen got through. Guest networks sometimes isolate clients.
    an answer. Older labels stay available for training and checking.
 4. **Train & compare** uses the recorded labels on this device. Check both
    the examples used to fit it and the ones you kept separate. The panel
-   refuses to apply a new filter that misses a checking example. Unknown
-   and unsure labels are ignored. You can restore the previous filter or
-   go back to room AI alone.
+   refuses to apply a new filter that misses a checking example. If the
+   training signals overlap, it explains why and shows how your current
+   filter scores. Nothing changes. Unknown and unsure labels are ignored.
+   You can restore the previous filter or go back to room AI alone.
 
 The page uses the logo, hand illustration and fonts bundled in `docs/assets`.
 Keep that folder with the source when copying the project to a device.
@@ -180,7 +188,7 @@ load the updated model. Training itself never emits a press.
 
 ### Tune the feel
 
-Use any sensitivity from **0.5 to 2**. Higher values accept weaker evidence
+Use any sensitivity from **0.5× to 4×**. Higher values accept weaker evidence
 and need more examples of ordinary movement in AI mode. These minimums are
 practical starting points. They do not guarantee accuracy.
 
@@ -189,6 +197,15 @@ practical starting points. They do not guarantee accuracy.
 | 0.5–1× | 2 | A few minutes |
 | Above 1–1.5× | 4 | Around 10 minutes |
 | Above 1.5–2× | 8 | 30 minutes or longer |
+| Above 2–2.5× | 12 | Include different kinds of movement |
+| Above 2.5–3× | 16 | Try several busy periods |
+| Above 3–3.5× | 20 | Include different times of day |
+| Above 3.5–4× | 24 | Include different times of day |
+
+**Above 2× is experimental.** Ordinary movement may trigger a press.
+In AI mode a higher setting lowers the score needed to accept a candidate.
+It keeps the same initial dip check, two-second hold, release check and
+optional personal filter. Try silent practice before connecting an action.
 
 There is no recording time limit. Try multiple sessions at different times
 of day. More varied movement can help, though a larger set can also teach

@@ -15,6 +15,7 @@ try {
 } catch (_) {}
 let state=null,mode='room',busy=false,inflight=false,closed=false,reviewing=false;
 let dirty=false,card=null,onlyNew=true,notice,serial=0;
+let smooth=true;
 function toast(text){
   put('toast',text);
   show('toast',true);
@@ -50,6 +51,16 @@ async function request(op,extra={}){
     if(info.error) throw new Error(info.error);
     return info;
   }finally{clearTimeout(timer);}
+}
+// A centred triangular average for the live canvas only. Stop at each gap
+// and keep the endpoints anchored to the actual readings.
+function soften(points,line,start,end){
+  for(let i=start;i<end;i++){
+    const r=Math.min(4,i-start,end-1-i);
+    let sum=0;
+    for(let d=-r;d<=r;d++) sum+=points[i+d]*(r+1-Math.abs(d));
+    line[i]=sum/((r+1)*(r+1));
+  }
 }
 function plot(el,points,clip=false){
   if(el.hidden || !el.clientWidth) return;
@@ -92,17 +103,34 @@ function plot(el,points,clip=false){
   const shade=c.createLinearGradient(0,0,0,h);
   shade.addColorStop(0,'#e4174948');shade.addColorStop(1,'#e4174900');
   c.lineWidth=2.3;c.lineJoin='round';c.lineCap='round';
+  const softenLine=!clip && smooth;
+  const line=softenLine?[]:points;
   let i=0;
   while(i<points.length){
     if (!Number.isFinite(points[i])){i++;continue;}
     const start=i;
-    c.beginPath();c.moveTo(px(i),py(points[i]));
-    while(++i<points.length && Number.isFinite(points[i])) {
-      c.lineTo(px(i),py(points[i]));
+    while(i<points.length && Number.isFinite(points[i])) i++;
+    if(softenLine)soften(points,line,start,i);
+    c.beginPath();c.moveTo(px(start),py(line[start]));
+    for(let j=start+1;j<i;j++){
+      if(softenLine && j+1<i)
+        c.quadraticCurveTo(px(j),py(line[j]),px(j+.5),py((line[j]+line[j+1])/2));
+      else c.lineTo(px(j),py(line[j]));
     }
     c.strokeStyle='#e41749';c.stroke();
     c.lineTo(px(i-1),h-10);c.lineTo(px(start),h-10);c.closePath();
     c.fillStyle=shade;c.fill();
+  }
+  if(!clip) for(const index of state.presses){
+    if(!Number.isFinite(line[index]))continue;
+    const x=px(index),y=py(line[index]);
+    const left=Math.max(32,Math.min(w-58,x-24));
+    c.strokeStyle='#191915';c.lineWidth=1.5;c.setLineDash([3,4]);
+    c.beginPath();c.moveTo(x,18);c.lineTo(x,h-10);c.stroke();
+    c.setLineDash([]);
+    c.fillStyle='#191915';c.beginPath();c.roundRect(left,0,48,20,10);c.fill();
+    c.fillStyle='#fff';c.fillText('Press',left+7,10);
+    c.lineWidth=2;c.beginPath();c.arc(x,y,5,0,Math.PI*2);c.fill();c.stroke();
   }
   if(valid.length && Number.isFinite(points.at(-1))){
     const x=px(points.length-1),y=py(points.at(-1));
@@ -112,17 +140,36 @@ function plot(el,points,clip=false){
     }
   }
 }
+function chart(){
+  const s=state;
+  const desc=(smooth?'Smoothed':'Raw')+' Wi-Fi strength over the last 20 seconds, now '+
+    s.graph.at(-1)+' dBm. Presses detected on this chart: '+s.presses.length+'.';
+  $('graph').setAttribute('aria-label',s.live?desc:'Wi-Fi signal unavailable');
+  plot($('graph'),s.graph);
+}
+for(const id of ['smooth','raw']) $(id).onclick=()=>{
+  smooth=id==='smooth';
+  $('smooth').setAttribute('aria-pressed',String(smooth));
+  $('raw').setAttribute('aria-pressed',String(!smooth));
+  chart();
+};
+function requiredDips(gain){
+  return gain<=1?2:4*Math.ceil(2*(gain-1));
+}
 function slider(){
   const v=Number($('gain').value);
   dirty=state.gain!==v;
   const count=state.room.dips;
-  const required=v<=1?2:v<=1.5?4:8;
+  const required=requiredDips(v);
   const ok=!state.ai||count>=required;
   put('gainValue',v.toFixed(1));
-  put('hint',!ok?'Record more room movement. This setting needs '+required+' useful dips.':
-    dirty?'Currently '+state.gain+'×. '+(state.ai?'Needs '+required+' room dips. ':'')+'Allow 11 seconds to recalibrate.':
+  $('gain').setAttribute('aria-valuetext',v+' times');
+  $('hint').classList.toggle('caution',v>2);
+  const hint=!ok?'Needs '+required+' room dips. Record '+(required-count)+' more and use the recording.':
+    dirty?'Currently '+state.gain+'×. Allow 11 seconds to recalibrate.':
     state.ai?'Trained on '+fmt(count)+' room dips. Higher settings notice smaller changes.':
-             'Classic uses strong dips. Record '+required+' useful room dips to unlock AI at this setting.');
+             'Classic uses strong dips. Record '+required+' useful room dips to unlock AI at this setting.';
+  put('hint',(v>2?'Experimental. Ordinary movement may trigger presses. ':'')+hint);
   put('saveGain',dirty?'Apply sensitivity':'Current setting');
   $('gain').disabled=!!state.rec;
   $('saveGain').disabled=!dirty||!ok||!!state.rec||!state.live||![1,2].includes(state.phase);
@@ -132,7 +179,8 @@ function choose(next){
   for(const id of ['room','practice']) $(id).setAttribute('aria-pressed',String(mode===id));
   if(!state.rec){
     put('recordButton',mode==='room'&&state.draft?'Continue recording':'Start recording');
-    put('detail',state.standalone?'Calibration is silent. Only Wi-Fi strength is measured.':
+    put('detail',mode==='room'&&state.draft?'Continue to add more examples, or use the draft below.':
+      state.standalone?'Calibration is silent. Only Wi-Fi strength is measured.':
       mode==='practice'?'Station changes are on. Wait for “Station changes paused” before covering.':
       'Music keeps playing. Station changes pause while recording.');
   }
@@ -150,11 +198,17 @@ function render(s){
   const ready=s.live && [1,2].includes(s.phase);
   $('status').classList.toggle('wait',!ready || s.phase===2 || !!s.rec);
   const phase=['Learning…','Ready','Checking dip','Release / cooldown'][s.phase];
-  put('statusText',!s.live?'Signal unavailable':s.rec?'Recording':phase);
+  put('statusText',!s.live?'Signal unavailable':s.rec?'Recording':s.decision==='press'?'Press detected':phase);
+  const [kind,label]=!s.live?['wait','No signal']:
+    s.decision==='press'?['press','Press detected']:
+    s.phase===2?['check','Checking dip…']:
+    s.decision==='filtered'?['filtered','Filtered out']:
+    s.phase===1?['ready','Button ready']:['wait',s.phase===3?'Rearming…':'Learning…'];
+  $('feedback').dataset.state=kind;
+  put('decision',label);
   put('db',s.live?String(s.graph.at(-1)).replace('-','−'):'—');
   put('spread',s.spread??'—');
-  $('graph').setAttribute('aria-label',s.live?'Wi-Fi strength over the last 20 seconds, now '+s.graph.at(-1)+' dBm':'Wi-Fi signal unavailable');
-  plot($('graph'),s.graph);
+  chart();
   put('model',s.ai?(s.review?'AI + labels':'Local AI'):'Classic');
   put('clients',s.peers+' connected '+(s.peers===1?'device':'devices'));
   put('localInfo',s.device+'.local  ·  '+fmt(s.room.samples)+' samples  ·  Wi-Fi strength only  ·  No microphone');
@@ -180,7 +234,7 @@ function render(s){
     put('recordTitle',r.mode==='room'?'Recording room noise':'Practicing covers');
     put('timer',clock(r.sec)+(r.limit?' / '+clock(r.limit):''));
     put('samples',fmt(r.samples));
-    put('hits',r.events);
+    put('hits',r.presses);
     put('gaps',r.gaps);
     const prompt=!s.live?'Waiting for Wi-Fi readings.':r.mode==='room'?
       'Move around as usual and leave the button uncovered.':
@@ -196,12 +250,12 @@ function render(s){
   show('draft',!!s.draft&&!s.rec);
   if(s.draft){
     const n=s.draft.dips-s.room.dips;
-    const need=s.gain<=1?2:s.gain<=1.5?4:8;
+    const need=requiredDips(s.gain);
     const enough=n>0&&s.draft.dips>=need;
-    put('result',fmt(Math.max(0,s.draft.samples-s.room.samples))+' new readings · '+Math.max(0,n)+' new room dips. '+
-        (enough?'Apply to use all '+s.draft.dips+' dips. Your current model stays active until then.':
-        (s.room.dips>=need?'No new usable dips yet. Keep recording during normal movement.':
-        'Keep recording during normal movement. You need '+need+' total dips at '+s.gain+'×.')));
+    put('result',fmt(Math.max(0,s.draft.samples-s.room.samples))+' new readings · '+Math.max(0,n)+
+        (n===1?' new dip. ':' new dips. ')+(enough?
+          'Use all '+fmt(s.draft.dips)+' dips at your saved '+s.gain+'× sensitivity. You can undo this change.':
+          'Keep recording normal movement. You need '+Math.max(1,need-s.draft.dips)+' more '+(need-s.draft.dips>1?'dips':'dip')+' at '+s.gain+'×.'));
     $('useRoom').disabled=!enough||!ready;
   }
   show('todo',s.todo>0);
@@ -289,7 +343,7 @@ function changeTab(value){
   if(value){
     onlyNew=state.todo>0;
     run(()=>loadCard(0));
-  }else plot($('graph'),state.graph);
+  }else chart();
 }
 $('liveTab').onclick=$('try').onclick=()=>changeTab(false);
 $('spreadHelp').onclick=()=>modal('Signal stability',
@@ -310,15 +364,16 @@ for(const btn of document.querySelectorAll('[data-answer]')){
 }
 $('fit').onclick=()=>run(async()=>{
   const p=await request('fit');
-  const msg=p.conflict?'The new filter missed a checking example. Keep the current filter and review the labels.':
+  const msg=p.reason?p.reason+' Your current settings are unchanged.':
+      p.conflict?'The new filter missed a checking example. Keep the current filter and review the labels.':
       p.same?'These labels produce the filter already in use.':
       'Only the personal filter changes. These counts describe the saved cards. A small sample may miss light covers.';
-  modal('Compare filters',msg,!p.conflict&&!p.same?'Apply filter':'',()=>act('apply-labels',{revision:p.revision}));
+  modal('Compare filters',msg,!p.reason&&!p.conflict&&!p.same?'Apply filter':'',()=>act('apply-labels',{revision:p.revision}));
   $('comparison').replaceChildren();
   p.results.forEach((v,i)=>{
     const h=document.createElement('strong'),a=document.createElement('p');
     h.textContent=i?'Checking examples · excluded from training':'Training examples';
-    a.textContent=(i?state.checks:state.training)?'Now · '+v[0]+'\nNew · '+v[1]:'No examples set aside yet.';
+    a.textContent=(i?state.checks:state.training)?'Now · '+v[0]+(p.reason?'':'\nNew · '+v[1]):'No examples set aside yet.';
     $('comparison').append(h,a);
   });
   show('comparison',true);
@@ -332,11 +387,24 @@ function confirmAction(id,title,info,verb,op){
 confirmAction('unlabel','Use only room AI?','The device will keep your answers and stop using the extra label check.','Use room AI','original');
 confirmAction('undoLabel','Restore the previous filter?','The stored answers will stay available.','Restore','undo-labels');
 confirmAction('restore','Undo the last calibration?','Restore the previous room profile and sensitivity. Allow 11 seconds to recalibrate.','Restore','restore');
-confirmAction('useRoom','Use this room model?','Apply only if this recording contained no deliberate covers. The old settings are saved for undo.','Apply model','apply-room');
+$('useRoom').onclick=()=>{
+  const {revision,ai,gain,draft,room}=state;
+  const verb=ai?'Update room AI':'Enable room AI';
+  modal(verb+'?',(ai?'Add '+fmt(draft.dips-room.dips)+' new '+(draft.dips-room.dips===1?'dip':'dips')+
+    ' to the '+fmt(room.dips)+' already learned. ':
+    'Switch from Classic to local AI. ')+
+    'The button will use '+fmt(draft.dips)+' dips to recognize everyday movement. Your saved '+gain+
+    '× sensitivity and labels stay the same. Leave the button clear for about 11 seconds. '+
+    'Use “Undo last calibration” to go back.',verb,()=>act('apply-room',{revision}));
+};
 confirmAction('discard','Discard this draft?','The new recording statistics will be deleted from the device. Your active profile and labels stay in place.','Discard','discard');
 $('room').onclick=()=>choose('room');
 $('practice').onclick=()=>choose('practice');
-$('record').onclick=()=>state.rec?act('stop'):run(async()=>{
+$('record').onclick=()=>state.rec?run(async()=>{
+  const room=state.rec.mode==='room';
+  render(await request('stop'));
+  if(room && state.draft)$('draft').scrollIntoView({block:'nearest'});
+}):run(async()=>{
   $('record').disabled=true;
   put('recordButton','Starting…');
   put('detail','Keep the button clear until recording starts.');
@@ -377,7 +445,14 @@ $('share').onclick=()=>run(async()=>{
 window.addEventListener('resize',()=>{
   if(!state||closed)return;
   if(reviewing && card?.card?.chart)plot($('clip'),card.card.chart,true);
-  else plot($('graph'),state.graph);
+  else chart();
 });
 if(!key)end('This button is reachable','Open the full temporary link from the device, or scan the QR code on the connected screen.');
-else{poll();setInterval(poll,750);}
+else{
+  // During a possible cover, show the decision promptly without polling
+  // faster throughout an unattended recording.
+  (async function refresh(){
+    await poll();
+    if(!closed)setTimeout(refresh,state?.live && state.phase===2 && !document.hidden?250:750);
+  })();
+}

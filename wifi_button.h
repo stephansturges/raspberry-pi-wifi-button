@@ -37,7 +37,8 @@ void wb_destroy(wb_button *button);
 size_t wb_bytes(void);
 
 /* 1.0 is the default. Set before the first sample. Returns 0 on success,
- * -1 for an invalid value (outside 0.5 to 2.0) or an active button.
+ * -1 for an invalid value (outside 0.5 to 4.0), insufficient room
+ * examples or an active button. Above 2.0 is experimental.
  * The chosen sensitivity survives a link reset. */
 int wb_set_sensitivity(wb_button *button, double factor);
 

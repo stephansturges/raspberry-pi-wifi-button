@@ -6,6 +6,7 @@ from pathlib import Path
 import base64
 import ipaddress
 import json
+import math
 import os
 import re
 import runpy
@@ -24,6 +25,7 @@ Review = labels['Review']
 CLOCK = time.monotonic
 IDLE, LOST = 600, 30
 REVIEW_LIMIT = 10
+WB_PRESS, WB_RESET, WB_FILTERED = 6, 8, 10  # wifi_button.h, on both sample streams
 
 
 def link(interface):
@@ -306,7 +308,7 @@ def profile_stats(path):
 
 
 def need(gain):
-    return 2 if gain<=1 else 4 if gain<=1.5 else 8
+    return 2 if gain<=1 else 4*math.ceil(2*(gain-1))
 
 
 class Panel:
@@ -347,9 +349,10 @@ class Panel:
     def update(self):
         for t,db,flags,phase,event in self.dev.read():
             self.phase=phase
-            self.trace.append((t,db or None))
+            self.trace.append((t,db or None,event))
             if self.mode and t>=self.start:
                 self.samples+=bool(db)
+                self.presses+=event==WB_PRESS
                 if flags&7 or not db:
                     self.gaps+=1
                 if self.trainer:
@@ -378,10 +381,21 @@ class Panel:
         live=self.online()
         tail=strip[-1][0] if strip else now
         graph=[None]*400
-        for t,y in strip:
+        # A decision lasts one sample. Keep it through browser polls and
+        # anchor each accepted press to the same clock as its reading.
+        markers=[]
+        decision=None
+        for t,y,event in strip:
             p=399-round((tail-t)*20)
             if p>=0:
                 graph[p]=y
+                if event==WB_PRESS:
+                    markers.append(p)
+                if live and now-t<3:
+                    if event==WB_RESET:
+                        decision=None
+                    elif event in (WB_PRESS, WB_FILTERED):
+                        decision='press' if event==WB_PRESS else 'filtered'
         # A display-only summary of the middle 80% of plotted readings.
         # Keep missing data distinct from a genuinely flat signal.
         values=sorted(y for y in graph if y is not None)
@@ -393,8 +407,9 @@ class Panel:
         if self.mode:
             rec=dict(mode=self.mode,sec=int(now-self.start),samples=self.samples,gaps=self.gaps,
                      events=sum(r.get('epoch',0)>=self.epoch for r in self.bank.values()),
-                     limit=self.limit)
+                     presses=self.presses,limit=self.limit)
         return dict(device=self.dev.name,live=live,phase=self.phase,graph=graph,spread=spread,
+                    presses=markers,decision=decision,
                     gain=self.dev.gain,room=self.room,draft=self.pending,rec=rec,
                     message=self.message,review=bool(self.profile),ai=self.dev.ai,
                     total=len(self.order),todo=len(self.queue),training=self.training,checks=self.checks,
@@ -443,7 +458,7 @@ class Panel:
                     stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             self.mode=mode
             self.message=''
-            self.samples=self.gaps=0
+            self.samples=self.gaps=self.presses=0
             self.epoch=time.time()
             self.start=CLOCK()
             if self.dev.standalone:
@@ -475,7 +490,7 @@ class Panel:
                 self.trainer.stdin.close()
                 if self.trainer.wait(timeout=8) in (0,2) and self.tmp.exists():
                     os.replace(self.tmp,self.draft)
-                    self.message=f'{why}. Saved {self.samples:,} Wi-Fi readings as training statistics.'
+                    self.message=f'{why}. Saved a draft from {self.samples:,} readings. Your settings are unchanged.'
                 else:
                     self.message='No useful signal recorded. Try a longer session with normal movement.'
             except (OSError,subprocess.SubprocessError):
@@ -502,8 +517,8 @@ class Panel:
                 raise ValueError('No new room dips yet. Keep recording while people move around.')
             data=self.draft.read_bytes()
             gain=before
-        if (type(gain) not in (int,float) or not .5<=gain<=2):
-            raise ValueError('Sensitivity must be between 0.5 and 2.')
+        if type(gain) not in (int,float) or not .5<=gain<=4:
+            raise ValueError('Sensitivity must be between 0.5 and 4.')
         if data==previous and gain==before:
             self.message='Already selected.'
             return
@@ -542,18 +557,25 @@ class Panel:
             self.trace.clear()
             self.phase=0
             self.refresh()
-            self.message='Saved on the device. Allow 11 seconds to relearn the signal.'
+            if op=='apply-room':
+                self.message=f'Room AI updated with {self.room["dips"]} total dips at {gain:g}×. Ready in about 11 seconds.'
+            else:
+                self.message='Saved on the device. Allow 11 seconds to relearn the signal.'
         finally:
             self.dev.resume()
 
     def preview(self):
-        proposal=self.store.fit(self.bank)
         self.proposal=None
-        results=[]
-        for reserved in (False,True):
-            rows=labelled(self.bank,reserved)
-            results.append([labels['report'](rows,model) for model in (self.profile,proposal)])
-        conflict=any(prediction(proposal,r)!=bool(r['label']) for r in labelled(self.bank,True))
+        groups=[labelled(self.bank,held) for held in (False,True)]
+        results=[[labels['report'](rows,self.profile)] for rows in groups]
+        try:
+            proposal=self.store.fit(self.bank)
+        except ValueError as err:
+            # Keep the existing results visible even when no fit is possible.
+            return dict(results=results,reason=str(err)[:220],revision=self.revision)
+        for result,rows in zip(results,groups):
+            result.append(labels['report'](rows,proposal))
+        conflict=any(prediction(proposal,r)!=bool(r['label']) for r in groups[1])
         if not conflict and proposal!=self.profile:
             self.proposal=proposal
         return dict(results=results,conflict=conflict,same=proposal==self.profile,revision=self.revision)

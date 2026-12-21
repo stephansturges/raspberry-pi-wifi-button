@@ -20,7 +20,7 @@
   <link rel="preload" href="assets/fonts/inter-tight-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/inter-tight-italic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css?v=hand2">
-  <script defer src="app.js?v=channels"></script>
+  <script defer src="app.js?v=range4"></script>
 </head>
 <body id="top">
   <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -203,6 +203,7 @@
           <h2>Make your<br>own <em>button.</em></h2>
           <p>Connect your Pi to Wi-Fi. With Git, Make, a C11 compiler and Linux headers installed, run these commands as a normal user.</p>
           <p>Classic works straight away. AI guides you through a hands-off recording the first time. Walk around, leave the lid clear and press Enter when you’re done. You can add more sessions later.</p>
+          <a class="link" href="https://github.com/stephansturges/raspberry-pi-wifi-button#calibrate-from-your-phone">See live presses on your phone <svg class="icon"><use href="#arrow"/></svg></a>
         </div>
         <div class="terminal">
           <div class="mode-pick" id="mode-pick" role="group" aria-label="Choose the command to copy" hidden>
@@ -216,8 +217,8 @@ make
 ./wifi-button --mode <span id="cmd-mode">classic</span> --sensitivity <span id="factor">1</span> wlan0</code></pre>
           <div class="tuner" id="tuner" hidden>
             <label for="gain">Sensitivity <output id="gain-label" for="gain">1×</output></label>
-            <input id="gain" type="range" min="0.5" max="2" step="0.05" value="1">
-            <div class="scale"><span>0.5× &nbsp; Fewer triggers</span><span>Lighter covers &nbsp; 2×</span></div>
+            <input id="gain" type="range" min="0.5" max="4" step="0.05" value="1">
+            <div class="scale"><span>0.5× &nbsp; Fewer triggers</span><span>Lighter covers &nbsp; 4×</span></div>
           </div>
           <p id="advice" aria-live="polite">Once you see Ready, cover the antenna end for two seconds. Lift when you see press.</p>
           <p class="howto">Run <code>./wifi-button</code> for the menu. Choose Train to add more examples.</p>
