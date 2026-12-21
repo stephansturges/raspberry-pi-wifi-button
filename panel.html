@@ -58,6 +58,15 @@
     <div id="message" role="status" hidden></div>
 
     <section id="live" aria-label="Live signal and recording">
+      <div id="background" class="line" hidden>
+        <div>
+          <strong id="backgroundCount"></strong>
+          <small id="backgroundTip"></small>
+        </div>
+        <button id="resume" class="primary push" aria-describedby="backgroundCount backgroundTip">
+          <i></i><span id="resumeLabel">Continue recording background</span>
+        </button>
+      </div>
       <div class="grid">
         <div class="scope">
           <div class="line stats">

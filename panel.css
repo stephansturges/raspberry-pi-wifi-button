@@ -131,8 +131,11 @@ select{appearance:none;min-height:41px;border-radius:60px;border:1px solid var(-
 .art{width:60px;height:60px;stroke:var(--ink);stroke-width:2}
 .choice i{margin-left:auto;flex:none;width:20px;height:20px;border:1.5px solid #aba9a1;border-radius:50%}
 .choice[aria-pressed=true] i{border:6px solid var(--hot);background:var(--card)}
-#record{flex:none}
-#record i{height:11px;width:11px;border-radius:50%;background:#ff4269}
+#background{padding:16px 20px;margin-bottom:20px;gap:16px;background:var(--tint);border:1px solid #f6bac8;border-radius:20px}
+#background strong{display:block;font-size:18px;font-weight:690;letter-spacing:-.02em}
+#background small{margin-top:3px}
+#record,#resume{flex:none}
+#record i,#resume i{height:11px;width:11px;flex:none;border-radius:50%;background:#ff4269}
 #record.stop i{border-radius:2px}
 .metrics{display:grid;grid-template-columns:1.3fr repeat(3,1fr);margin:18px 0 14px;gap:18px}
 .metrics b{font-size:clamp(20px,2.15vw,30px)}
@@ -241,6 +244,10 @@ dialog .icon{border-color:var(--rule)}
   .meter{height:16px;gap:2px}
   .meter i{width:3px}
   .grid,.choices{grid-template-columns:1fr}
+  #background{flex-direction:column;align-items:stretch;gap:12px;padding:15px;margin-bottom:14px}
+  #background strong{font-size:16px}
+  #background small{font-size:14px}
+  #resume{margin:0;padding:9px 10px;font-size:15px}
   .card,.scope{padding:19px}
   #graph{height:130px;margin-top:8px}
   .signal,.gain{font-size:43px}

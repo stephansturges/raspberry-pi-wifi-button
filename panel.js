@@ -178,12 +178,26 @@ function choose(next){
   mode=next;
   for(const id of ['room','practice']) $(id).setAttribute('aria-pressed',String(mode===id));
   if(!state.rec){
-    put('recordButton',mode==='room'&&state.draft?'Continue recording':'Start recording');
+    put('recordButton',mode==='room'&&(state.draft||state.room.samples)?'Continue recording':'Start recording');
     put('detail',mode==='room'&&state.draft?'Continue to add more examples, or use the draft below.':
       state.standalone?'Calibration is silent. Only Wi-Fi strength is measured.':
       mode==='practice'?'Station changes are on. Wait for “Station changes paused” before covering.':
       'Music keeps playing. Station changes pause while recording.');
   }
+}
+function background(){
+  const {room,draft,rec,standalone}=state;
+  const available=!rec && (room.samples>0 || !!draft);
+  show('background',available);
+  if(!available)return;
+  const added=draft?Math.max(0,draft.samples-room.samples):0;
+  put('backgroundCount',fmt(room.samples)+' readings saved'+(draft?' · '+fmt(added)+' in draft':''));
+  const timer=$('duration');
+  const span=timer.value==='0'?'until you stop':'for '+timer.selectedOptions[0].textContent;
+  put('backgroundTip','Leave the button uncovered. '+
+    (standalone?'Record silently ':'Station changes pause ')+span+'.');
+  $('resume').disabled=$('record').disabled;
+  put('resumeLabel','Continue recording background');
 }
 function render(s){
   const previous=state;
@@ -228,6 +242,7 @@ function render(s){
   show('choices',!s.rec);
   show('recording',!!s.rec);
   $('record').disabled=!s.rec&&!ready;
+  background();
   $('record').classList.toggle('stop',!!s.rec);
   if(s.rec){
     const r=s.rec;
@@ -400,20 +415,30 @@ $('useRoom').onclick=()=>{
 confirmAction('discard','Discard this draft?','The new recording statistics will be deleted from the device. Your active profile and labels stay in place.','Discard','discard');
 $('room').onclick=()=>choose('room');
 $('practice').onclick=()=>choose('practice');
+$('duration').onchange=background;
+function startRecording(kind){
+  return run(async()=>{
+    $('record').disabled=$('resume').disabled=true;
+    put('recordButton','Starting…');
+    put('resumeLabel','Starting…');
+    put('detail','Keep the button clear until recording starts.');
+    try{
+      const next=await request('start',{mode:kind,duration:Number($('duration').value)});
+      mode=kind;
+      render(next);
+      $('record').focus({preventScroll:true});
+      $('recordTitle').closest('article').scrollIntoView({block:'nearest'});
+    }finally{
+      if(!closed&&!state.rec)render(state);
+    }
+  });
+}
+$('resume').onclick=()=>startRecording('room');
 $('record').onclick=()=>state.rec?run(async()=>{
   const room=state.rec.mode==='room';
   render(await request('stop'));
   if(room && state.draft)$('draft').scrollIntoView({block:'nearest'});
-}):run(async()=>{
-  $('record').disabled=true;
-  put('recordButton','Starting…');
-  put('detail','Keep the button clear until recording starts.');
-  try{
-    render(await request('start',{mode,duration:Number($('duration').value)}));
-  }finally{
-    if(!closed&&!state.rec) render(state);
-  }
-});
+}):startRecording(mode);
 $('gain').oninput=slider;
 $('saveGain').onclick=()=>act('gain',{gain:Number($('gain').value)});
 $('dismiss').onclick=$('cancel').onclick=()=>$('dialog').close();

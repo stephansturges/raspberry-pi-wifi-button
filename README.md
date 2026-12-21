@@ -87,7 +87,10 @@ screen got through. Guest networks sometimes isolate clients.
    setting from 0.5× to 4×. Above 2× is experimental.
 2. **Room noise** means fluctuations in Wi-Fi strength. There is no microphone.
    Walk past and move around normally without covering the case. Pick a timer
-   or stop whenever you like. You can continue a draft across sessions.
+   or stop whenever you like. With a saved room profile or a draft, choose
+   **Continue recording background** above the chart. The page shows saved
+   readings and draft additions separately. Each session adds to the draft
+   and keeps the existing profile active until you confirm the update.
    Stopping saves a draft. Choose **Use this recording** to review what
    will change. **Enable room AI** switches Classic to AI.
    **Update room AI** adds the draft to what your button learns to ignore.
