@@ -169,12 +169,12 @@ network identifiers stay out of the profile.
 
 ## Benchmark
 
-Measured on a Raspberry Pi Zero 2 W Rev 1.0, 64-bit Linux 6.12.47, GCC
+Measured before the channel guard on a Raspberry Pi Zero 2 W Rev 1.0, 64-bit Linux 6.12.47, GCC
 12.2, `-O2`, while streaming internet radio. The **whole listener** used
 **0.568% of one core** at 20 Hz and AI 2×. That includes asking the Wi-Fi
 driver for the signal. We didn't measure electrical power in watts.
 
-| Same Pi, same profile | [Earlier release](https://github.com/stephansturges/raspberry-pi-wifi-button/tree/4547f28) | Current |
+| Same Pi, same profile | [Earlier release](https://github.com/stephansturges/raspberry-pi-wifi-button/tree/4547f28) | [Optimized reader](https://github.com/stephansturges/raspberry-pi-wifi-button/tree/ac99a4b) |
 | --- | ---: | ---: |
 | Filter only, per reading | 5.65 µs | **3.36 µs** |
 | Filter state, 20 Hz | 3,072 B | **2,784 B** |
@@ -336,11 +336,28 @@ calibration. An interrupted, unconfirmed hold is cancelled. A confirmed
 hold stays latched across a sampling gap. If you never see `Ready`, check
 the interface name, association and driver.
 
+### When the router changes channel
+
+A router can switch channels while the Pi stays connected. A sudden change
+in signal strength can then look like a hand. When the driver supplies
+`SIOCGIWFREQ`, the reader checks the channel about once per second on a
+steady link, on sharp jumps and just before a press. It reads the current
+connection without scanning or changing your Wi-Fi settings.
+
+Both modes cancel a gesture that spans a reported channel switch. They
+keep the learned noise, the model and the five-second guard. After about
+2.4 seconds of fresh readings the filter can recognize a new two-second
+cover. A confirmed press still needs a lift. If a cover coincides with
+a switch, lift and try again. A driver that supplies only signal strength
+cannot flag channel changes. Ordinary signal fluctuations on one channel
+can still cause false presses.
+
 ## Replay a signal
 
 On Linux, use increasing seconds and integer dBm, one pair per line from
-stdin at the build rate. Use zero for a missing reading. This Classic
-example should print one press.
+stdin at the build rate. Use zero for a missing reading. If you recorded a
+channel switch on the same access point, append `retune` to that reading,
+as in `15.00 -57 retune`. This Classic example should print one press.
 
 ```sh
 awk 'BEGIN {
@@ -348,6 +365,10 @@ awk 'BEGIN {
         printf "%.2f %d\n", i / 20, (i >= 300 && i < 365) ? -57 : -52
 }' | ./wifi-button --replay
 ```
+
+Adding the marker to the first reading of the dip at 15 seconds should
+suppress that press. The offline `motion-check` comparison requires
+uninterrupted recordings on one channel.
 
 To learn from a hands-off file, use `./wifi-button --train --replay < room.txt`.
 Check a separate recording with `./wifi-button --mode ai --replay < test.txt`.
@@ -369,7 +390,12 @@ button. The listening button copies the model. See [main.c](main.c) for
 saving, loading and extending local profiles.
 
 Call `wb_feed(button, monotonic_seconds, dbm)` at the selected cadence and
-`wb_reset` on roaming. Act only on `WB_PRESS`. For slow actions, call
+`wb_reset` on roaming. On the first reading after a channel change on the
+same access point, call `wb_retune(button, monotonic_seconds, dbm)` in
+place of `wb_feed`. Treat `WB_RETUNED` as a cancellation of any pending
+action. The Linux `wb_wait` loop handles this automatically.
+
+Act only on `WB_PRESS`. For slow actions, call
 `wb_busy` at the press, keep sampling, then call `wb_finished(button, now)`
 on completion. This starts the five-second guard when the action finishes.
 Use the same clock, one owning thread per button, and `wb_destroy` to free it.

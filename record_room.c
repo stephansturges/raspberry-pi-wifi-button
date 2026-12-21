@@ -30,7 +30,7 @@ int main(int argc, char **argv)
         if (clock_gettime(CLOCK_MONOTONIC,&now)) { perror("clock"); break; }
         double t = (now.tv_sec-start.tv_sec)+(now.tv_nsec-start.tv_nsec)*1e-9;
         if (t >= seconds) { rc = fflush(stdout) == EOF; break; }
-        if (!dbm || changed || t-last >= 3./WB_HZ) {
+        if (!dbm || changed || wb_radio_retuned(r) || t-last >= 3./WB_HZ) {
             fputs("Link or sampling interrupted. Discard this clip and try again.\n",stderr);
             break;
         }

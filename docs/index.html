@@ -20,7 +20,7 @@
   <link rel="preload" href="assets/fonts/inter-tight-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/inter-tight-italic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css?v=hand2">
-  <script defer src="app.js?v=hand2"></script>
+  <script defer src="app.js?v=channels"></script>
 </head>
 <body id="top">
   <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -143,7 +143,7 @@
       <div class="notes">
         <div><h3>Self-calibrating</h3><p>The Pi keeps up to 24 seconds of history. Both modes adapt as the signal gets stronger or weaker.</p></div>
         <div><h3>One press per hold</h3><p>Leave your hand there as long as you like. It takes a lift and at least five seconds to arm the next press.</p></div>
-        <div><h3>Self-healing</h3><p>Wi-Fi went away? The reader keeps trying. Once Linux reconnects, it can learn the link again without a restart.</p></div>
+        <div><h3>Self-healing</h3><p>Wi-Fi went away? The Pi learns the link again on reconnect. When the router switches channels and Linux reports it, the Pi skips that dip and keeps its calibration.</p></div>
       </div>
     </section>
     <div class="lab" id="ai">
@@ -181,7 +181,7 @@
       </div>
       <div class="numbers">
         <div class="big"><strong id="cpu">0.57%</strong><span>of one CPU core<br>Local AI · 20 Hz</span></div>
-        <p id="cost">We measured the full listener for 90 seconds, Wi-Fi reads included, while the Pi streamed radio. We didn’t measure power in watts.</p>
+        <p id="cost">We measured the full listener for 90 seconds while the Pi streamed radio, before adding channel checks. Wi-Fi reads were included. We didn’t measure power in watts.</p>
         <dl class="timings">
           <div><dt>Per reading</dt><dd>3.36 µs</dd></div>
           <div><dt>Training</dt><dd>0.19 s</dd></div>

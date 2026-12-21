@@ -300,7 +300,7 @@ function signalLab(wb) {
 }
 async function startChart() {
   try {
-    const response = await fetch('assets/button.wasm?v=hand2');
+    const response = await fetch('assets/button.wasm?v=channels');
     if (!response.ok) throw Error('Demo unavailable');
     const {instance} = await WebAssembly.instantiate(await response.arrayBuffer(),{});
     const wb = instance.exports;

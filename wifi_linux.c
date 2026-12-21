@@ -15,6 +15,9 @@ struct wb_radio {
     char name[IFNAMSIZ];
     unsigned char ap[6];
     int associated;
+    int dbm, channel, known;
+    unsigned char checked, retuned, pending, held;
+    unsigned until_check;
     struct timespec next;
 };
 
@@ -44,13 +47,12 @@ void wb_radio_close(wb_radio *r)
     free(r);
 }
 
-int wb_radio_read(wb_radio *r, int *changed)
+static int signal_dbm(wb_radio *r, int *changed)
 {
     struct iwreq q = {0};
     struct iw_statistics stats = {0};
     static const unsigned char none[6] = {0};
     static const unsigned char broadcast[6] = {255,255,255,255,255,255};
-    if (changed) *changed = 0;
     memcpy(q.ifr_name, r->name, IFNAMSIZ);
     if (ioctl(r->fd, SIOCGIWAP, &q) < 0) return 0;
     const char *ap = q.u.ap_addr.sa_data;
@@ -58,7 +60,7 @@ int wb_radio_read(wb_radio *r, int *changed)
         errno = ENOLINK;
         return 0;
     }
-    if (changed && r->associated) *changed = memcmp(r->ap, ap, 6) != 0;
+    if (r->associated) *changed = memcmp(r->ap, ap, 6) != 0;
     memcpy(r->ap, ap, 6);
     r->associated = 1;
 
@@ -74,6 +76,59 @@ int wb_radio_read(wb_radio *r, int *changed)
     }
     return (int)stats.qual.level - 256;
 }
+
+/* WEXT can return a channel number or a frequency in Hz, m * 10^e.
+ * Normalize common 2.4 and 5 GHz channels to the same numbering.
+ * Keep other frequencies in MHz so overlapping channel numbers in
+ * different bands do not hide a change. Zero means unavailable. */
+static int channel_id(wb_radio *r)
+{
+    struct iwreq q = {0};
+    memcpy(q.ifr_name, r->name, IFNAMSIZ);
+    if (ioctl(r->fd, SIOCGIWFREQ, &q) < 0) return 0;
+    int m = q.u.freq.m, e = q.u.freq.e;
+    if (m <= 0 || e < 0 || e > 9) return 0;
+    if (!e && m <= 255) return m;
+    while (e < 6) { m /= 10; ++e; }
+    while (e > 6 && m < 10000) { m *= 10; --e; }
+    if (e != 6 || m < 1000 || m >= 10000) return 0;
+    if (m == 2484) return 14;
+    if (m >= 2412 && m <= 2472 && (m-2407)%5 == 0) return (m-2407)/5;
+    if (m >= 5160 && m <= 5895 && m%5 == 0) return (m-5000)/5;
+    return m;
+}
+
+int wb_radio_read(wb_radio *r, int *changed)
+{
+    int roam = 0;
+    int dbm = signal_dbm(r, &roam);
+    if (changed) *changed = roam;
+    r->retuned = r->checked = 0;
+    if (roam) r->held = 0;
+    if (!dbm || roam) {
+        r->channel = r->known = r->pending = 0;
+        r->until_check = 0;
+    }
+    if (!dbm) return 0;
+
+    /* Poll our own link about once a second. Also check jumps larger
+     * than one RSSI tick, and any rise or fall under a held hand.
+     * Unsupported drivers keep working with signal strength alone. */
+    if (!r->until_check || (r->channel && abs(dbm-r->dbm) > (r->held ? 0 : 1))) {
+        r->checked = 1;
+        r->channel = channel_id(r);
+        r->until_check = WB_HZ;
+        if (r->channel) {
+            r->retuned = r->known && r->known != r->channel;
+            r->known = r->channel;
+        }
+    }
+    --r->until_check;
+    r->dbm = dbm;
+    return dbm;
+}
+
+int wb_radio_retuned(const wb_radio *r) { return r->retuned; }
 
 /* Absolute timer, no drift from ioctl time. After a delayed read or a
  * slow consumer, skip missed ticks instead of filling the gap with copies. */
@@ -93,6 +148,10 @@ enum wb_event wb_wait(wb_button *b, wb_radio *r, unsigned max_samples)
             int rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &r->next, NULL);
             if (rc) { errno = rc; return WB_NONE; }
         }
+        /* Recheck the channel on ticks close enough to confirm the
+         * hold, even when the signal has stopped changing. */
+        if (r->pending && r->known && wb_info(b)->duration >= WB_HOLD - 4./WB_HZ)
+            r->until_check = 0;
         int changed;
         int dbm = wb_radio_read(r, &changed);
         struct timespec now;
@@ -107,8 +166,14 @@ enum wb_event wb_wait(wb_button *b, wb_radio *r, unsigned max_samples)
             wb_reset(b);
             return WB_RESET;
         }
-        enum wb_event e = wb_feed(b, now.tv_sec + now.tv_nsec * 1e-9, dbm);
-        if (e != WB_NONE) return e;
+        double t = now.tv_sec + now.tv_nsec * 1e-9;
+        enum wb_event e = r->retuned ? wb_retune(b,t,dbm) : wb_feed(b,t,dbm);
+        if (e != WB_NONE) {
+            r->pending = e == WB_BEGIN;
+            if (e == WB_PRESS) r->held = 1;
+            if (e == WB_REARMED || e == WB_RESET) r->held = 0;
+            return e;
+        }
     }
     return WB_NONE;
 }

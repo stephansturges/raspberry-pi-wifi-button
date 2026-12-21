@@ -23,7 +23,7 @@ extern "C" {
 typedef struct wb_button wb_button;
 enum wb_event {
     WB_NONE, WB_READY, WB_BEGIN, WB_SHORT, WB_FADE, WB_SHALLOW,
-    WB_PRESS, WB_REARMED, WB_RESET
+    WB_PRESS, WB_REARMED, WB_RESET, WB_RETUNED
 };
 
 struct wb_info {
@@ -68,6 +68,10 @@ int wb_start_training(wb_button *button, struct wb_training *data);
  * WB_BEGIN can be used to snapshot the appliance before confirming a press.
  * Call wb_reset when the associated access point changes. */
 enum wb_event wb_feed(wb_button *button, double now, int dbm);
+/* Instead of wb_feed for the first reading on a different channel of
+ * the same access point. Drop a pending gesture, keep the calibration
+ * and any confirmed hold. A sampling gap still takes priority. */
+enum wb_event wb_retune(wb_button *button, double now, int dbm);
 void wb_reset(wb_button *button);
 const struct wb_info *wb_info(const wb_button *button);
 

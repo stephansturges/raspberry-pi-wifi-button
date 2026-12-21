@@ -7,8 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* One reading, EOF or bad input. Never accept a truncated line as a
- * second observation. Zero denotes a gap in the associated link. */
+enum { WB_REPLAY_SAMPLE = 1, WB_REPLAY_RETUNE = 2 };
+
+/* A reading, EOF (0) or bad input (-1). Never accept a truncated line
+ * as a second observation. A zero dBm field denotes a gap. */
 static inline int wb_read_sample(FILE *input, double *time, int *signal)
 {
     char line[128], *sep, *end;
@@ -18,10 +20,18 @@ static inline int wb_read_sample(FILE *input, double *time, int *signal)
     if (sep == line || !isfinite(t) || !isspace((unsigned char)*sep)) return -1;
     long dbm = strtol(sep,&end,10);
     if (sep == end || dbm < -127 || dbm > 0) return -1;
-    while (isspace((unsigned char)*end)) ++end;
+    int kind = WB_REPLAY_SAMPLE;
+    if (isspace((unsigned char)*end)) {
+        while (isspace((unsigned char)*end)) ++end;
+        if (dbm && !strncmp(end,"retune",6)) {
+            end += 6;
+            while (isspace((unsigned char)*end)) ++end;
+            kind = WB_REPLAY_RETUNE;
+        }
+    }
     if (*end) return -1;
     *time = t;
     *signal = (int)dbm;
-    return 1;
+    return kind;
 }
 #endif

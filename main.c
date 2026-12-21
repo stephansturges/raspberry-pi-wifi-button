@@ -43,6 +43,7 @@ static int emit(enum wb_event event)
         break;
     case WB_READY: fputs("Ready\n", stderr); break;
     case WB_RESET: fputs("Link changed or interrupted. Relearning.\n", stderr); break;
+    case WB_RETUNED: fputs("Wi-Fi channel changed. Keeping calibration.\n", stderr); break;
     default: break;
     }
     return 0;
@@ -60,7 +61,7 @@ static int replay(wb_button *b, int training)
     double start = now(), report = start;
     while ((rc = wb_read_sample(stdin,&t,&dbm)) > 0) {
         ++n;
-        enum wb_event e = wb_feed(b,t,dbm);
+        enum wb_event e = rc == WB_REPLAY_RETUNE ? wb_retune(b,t,dbm) : wb_feed(b,t,dbm);
         if (!training && emit(e)) return -1;
         if (training && n % 4096 == 0 && now() >= report) {
             double elapsed = now()-start;

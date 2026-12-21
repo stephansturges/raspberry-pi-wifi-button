@@ -19,7 +19,8 @@ struct wb_button {
     struct wb_info out;
     enum phase phase;
     uint16_t hz, n, used, count, head, dips, pos;
-    uint8_t lifted, realigned;
+    uint8_t lifted, realigned, channel_drop, retuned_held;
+    uint16_t recovery_samples;
     double time[RAW];
     /* Each pending level is a median of whole dBm readings in [-127,-1].
      * Store the drop from -64 in half ticks, so the exact range fits in
@@ -499,6 +500,17 @@ const struct wb_info *wb_info(const wb_button *b) { return &b->out; }
 void wb_busy(wb_button *b) { b->guard = INFINITY; }
 void wb_finished(wb_button *b, double now) { b->guard = now + WB_GUARD; }
 
+/* Translate the stored levels without changing the speed distribution.
+ * This is only needed on a release or a reported channel switch. */
+static void shift_history(wb_button *b, double shift)
+{
+    if (!shift) return;
+    for (unsigned i = 0; i < b->count; ++i) {
+        unsigned k = past(b,i);
+        b->level4[k] = (int16_t)max2(INT16_MIN,min2(-4,b->level4[k] + 4*shift));
+    }
+}
+
 static enum wb_event release(wb_button *b, double prior)
 {
     struct wb_info *o = &b->out;
@@ -538,11 +550,12 @@ static enum wb_event release(wb_button *b, double prior)
     for (unsigned i = 0; i < b->count; ++i)
         ++levels[half_bin(-b->level4[past(b,i)])];
     double old = -.25*(rank_bin(levels,(b->count-1)/2) + rank_bin(levels,b->count/2));
-    double shift = min2(0, raw_quant(recent,m,.5) + b->noise - old);
-    for (unsigned i = 0; i < b->count; ++i) {
-        unsigned k = past(b,i);
-        b->level4[k] = (int16_t)max2(INT16_MIN, b->level4[k] + 4*shift);
-    }
+    double level = raw_quant(recent,m,.5);
+    /* If the channel changed under a hand, the first offset included
+     * the hand itself. Refine it now that a lift has been observed. */
+    double shift = b->retuned_held ? level - o->reference : min2(0,level + b->noise - old);
+    b->retuned_held = 0;
+    shift_history(b,shift);
     o->reference = old + shift;
     b->phase = ARMED;
     return WB_REARMED;
@@ -701,10 +714,44 @@ static enum wb_event pending(wb_button *b)
     return WB_PRESS;
 }
 
+static int interrupted(const wb_button *b, double now, int dbm)
+{
+    return !isfinite(now) || dbm >= 0 || dbm < -127 ||
+           (b->used && (now <= b->last || now - b->last >= 3.0/b->hz));
+}
+
+enum wb_event wb_retune(wb_button *b, double now, int dbm)
+{
+    if (interrupted(b,now,dbm)) return wb_feed(b,now,dbm);
+    /* A step across channels is ambiguous. Start a fresh pre-gesture
+     * window, keeping the room statistics, release latch and guard.
+     * The delay ring fills before the first speed can be computed. */
+    if (b->phase == PENDING) b->phase = ARMED;
+    b->recovery_samples = 0;
+    if (b->used && b->count) {
+        int step = dbm - b->value[b->pos+b->used-1];
+        if (b->phase == HELD) {
+            /* The retune alone cannot be evidence of a lift. */
+            b->retuned_held = 1;
+            b->covered += step;
+            b->out.reference += step;
+        } else if (fabs((double)step) <= b->noise) {
+            step = 0;
+        } else if (step < 0) {
+            b->channel_drop = (uint8_t)-step;
+            b->recovery_samples = 24*b->hz;
+        }
+        shift_history(b,step);
+    }
+    b->used = b->pos = b->slot = 0;
+    b->last_short = b->refresh = -INFINITY;
+    wb_feed(b,now,dbm);
+    return WB_RETUNED;
+}
+
 enum wb_event wb_feed(wb_button *b, double now, int dbm)
 {
-    if (!isfinite(now) || dbm >= 0 || dbm < -127 ||
-        (b->used && (now <= b->last || now - b->last >= 3.0/b->hz))) {
+    if (interrupted(b,now,dbm)) {
         if (b->phase == HELD) { b->used = 0; return WB_NONE; }
         int active = b->phase != LEARNING;
         wb_reset(b);
@@ -712,6 +759,7 @@ enum wb_event wb_feed(wb_button *b, double now, int dbm)
     }
     unsigned n = b->n;
     struct wb_info *o = &b->out;
+    if (b->recovery_samples) --b->recovery_samples;
     /* Activity is the duration of rejected dips in units of one hold.
      * Decay over half the history window. A successful press adds nothing. */
     if (b->training) ++b->training->samples;
@@ -752,14 +800,22 @@ enum wb_event wb_feed(wb_button *b, double now, int dbm)
          * more speed during the approach, then trust a new steady level
          * as soon as the preceding two one-second windows agree. */
         double local = raw_quant(end-4*n,3*n,.5);
-        double ref = min2(o->reference+TICK/2,max2(local,before));
-        double extra = max2(0,o->reference-local-b->noise)/(EDGE*gain(b));
         const int8_t *prev = end-n-2*b->hz;
         unsigned length = 2*b->hz;
         double spread, anchor = anchor_level(prev,length,&spread);
         int stable = spread <= b->noise &&
                      fabs(raw_quant(prev,b->hz,.5)-raw_quant(prev+b->hz,b->hz,.5)) <= b->noise;
-        if (stable && fabs(anchor-o->reference) > 2*b->noise/gain(b)) extra = 0;
+        /* A retune dip may be temporary. Allow a return to the old
+         * level only after a stable lead-in plus a corroborating second.
+         * Never recover more than the observed drop. */
+        double reference = o->reference;
+        if (b->recovery_samples && stable && b->used >= n+3*b->hz &&
+            anchor >= reference+b->channel_drop-b->noise &&
+            raw_quant(prev-b->hz,b->hz,.25) >= anchor-b->noise)
+            reference = min2(anchor,reference+b->channel_drop);
+        double ref = min2(reference+TICK/2,max2(local,before));
+        double extra = max2(0,reference-local-b->noise)/(EDGE*gain(b));
+        if (stable && fabs(anchor-reference) > 2*b->noise/gain(b)) extra = 0;
         if (extra > 0) {
             unsigned len = b->used-n;
             if (raw_quant(b->value+b->pos,len,.9)-raw_quant(b->value+b->pos,len,.1) <= b->noise) extra = 0;
@@ -769,7 +825,8 @@ enum wb_event wb_feed(wb_button *b, double now, int dbm)
             while (i < b->used && ref-b->value[b->pos+i] < o->margin) ++i;
             if (i < b->used && stamp(b,i) >= b->guard) {
                 o->min_speed += extra;
-                o->reference = max2(ref,min2(o->reference+b->noise,min2(local,before)));
+                b->weak += reference - o->reference;
+                o->reference = max2(ref,min2(reference+b->noise,min2(local,before)));
                 b->bias = stable ? max2(0,min2(TICK,anchor-o->reference)) : 0;
                 o->fit = NAN;
                 o->peak_speed = o->speed;

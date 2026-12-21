@@ -19,6 +19,11 @@ void wb_radio_close(wb_radio *radio);
  * On error errno distinguishes a missing link from unsupported hardware. */
 int wb_radio_read(wb_radio *radio, int *changed);
 
+/* True only on a reported channel switch on the same AP in the latest
+ * read. If available, call wb_retune instead of wb_feed for that read.
+ * wb_wait handles this automatically. */
+int wb_radio_retuned(const wb_radio *radio);
+
 /* Use with a WB_HZ button. Return on an event, signal interruption or
  * after max_samples ticks. Do not mix with manual reads on the same link. */
 enum wb_event wb_wait(wb_button *button, wb_radio *radio, unsigned max_samples);

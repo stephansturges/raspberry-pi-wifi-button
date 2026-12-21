@@ -29,9 +29,9 @@ static int next(FILE *f, double *t, int *dbm)
     double last = *t;
     int ok = wb_read_sample(f,t,dbm);
     if (!ok) return 0;
-    if (ok < 0 || !*dbm || *t <= last ||
+    if (ok != WB_REPLAY_SAMPLE || !*dbm || *t <= last ||
         (isfinite(last) && *t-last >= 3./WB_HZ))
-        fail("Use consecutive seconds and negative dBm readings with no link gaps.");
+        fail("Use consecutive seconds and negative dBm readings without gaps or channel switches.");
     return 1;
 }
 
