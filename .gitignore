@@ -2,6 +2,11 @@
 /libwifi_button.so
 /libwifi_button.dylib
 /wifi-button-40
+/wifi-review-fit
+/panel-reader
+/.button/
+__pycache__/
+*.review
 
 *.model
 *.model.??????

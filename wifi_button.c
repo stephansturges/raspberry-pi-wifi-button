@@ -35,10 +35,11 @@ struct wb_button {
      * arrays so alignment doesn't cost a byte per historical sample. */
     int16_t level4[HISTORY];
     uint8_t fall[HISTORY];
-    double last, refresh, guard, start, last_press, noise, last_short, short_depth, bias;
+    double last, refresh, guard, start, last_press, rearmed, noise, last_short, short_depth, bias;
     double sensitivity, covered, weak, activity;
     struct wb_model model;
     struct wb_training *training;
+    struct wb_review *review;
 #ifdef WB_MOTION_LAB
     int simulate;
 #endif
@@ -221,7 +222,7 @@ static int smooth_fade(const double *y, double noise)
 }
 
 struct shape {
-    double gap, novelty, settling, slip, approach, local;
+    double gap, novelty, settling, slip, approach, local, supported;
 };
 
 static double step_fit(const wb_button *b, double start, double cover, double *change, int *rebound,
@@ -252,6 +253,18 @@ static double step_fit(const wb_button *b, double start, double cover, double *c
         while (j < b->used && stamp(b,j) < lo + WB_HOLD/BINS) ++j;
         if (j == first) return INFINITY;
         y[i] = raw_quant(samples + first, j-first, .5);
+    }
+    /* After a confirmed lift, a fast second touch may still have the
+     * previous hand in its two-second lead-in. Only limit those older
+     * bins if the last 0.8 s recovered and a new deep edge followed. */
+    if (b->model.examples && start >= b->rearmed && start-b->rearmed < WB_HOLD &&
+        b->out.depth >= 3*b->noise) {
+        double base = quant(y+BINS-4,4,.25);
+        double held = quant(y+BINS,BINS,.75);
+        if (base >= b->out.reference-b->noise && base-held >= 3*b->noise &&
+            quant(y,BINS/2,.5) <= held)
+            for (int i = 0; i < BINS-4 && start+(i+1-BINS)*(WB_HOLD/BINS) <= b->rearmed; ++i)
+                y[i] = max2(y[i],base);
     }
     if (cover > 0) {
         /* A light landing, or a firmer cover with a short central peak.
@@ -289,7 +302,14 @@ static double step_fit(const wb_button *b, double start, double cover, double *c
         s->local = s->novelty;
         if (quant(y,BINS,.75)-quant(y,BINS,.25) <= b->noise)
             s->local = (quant(y,BINS,.1)-middle)/b->noise;
-        s->settling = (quant(y+BINS,3,.5)-quant(y+BINS+3,4,.5))/b->noise;
+        double start_level = quant(y+BINS,3,.5);
+        s->settling = (start_level-quant(y+BINS+3,4,.5))/b->noise;
+        /* A brief mid-hold trough can pull a four-bin median down even
+         * when the signal returns to its earlier level. For the personal
+         * filter require three of the four bins to support extra settling.
+         * Leave the room model's original training features intact. */
+        if (b->review)
+            s->supported = (start_level-quant(y+BINS+3,4,.75))/b->noise;
         /* A fresh drop at the end of the hold is evidence of continuing
          * movement. A fall before onset can be the approach to the box. */
         s->slip = (middle-y[2*BINS-1])/b->noise;
@@ -426,6 +446,7 @@ void wb_reset(wb_button *b)
     double guard = b->guard, factor = b->sensitivity;
     struct wb_model model = b->model;
     struct wb_training *training = b->training;
+    struct wb_review *review = b->review;
 #ifdef WB_MOTION_LAB
     int simulate = b->simulate;
 #endif
@@ -436,9 +457,10 @@ void wb_reset(wb_button *b)
     b->sensitivity = factor;
     b->model = model;
     b->training = training;
+    b->review = review;
     b->hz = hz;
     b->n = hz*2/5;
-    b->last = b->last_short = b->last_press = -INFINITY;
+    b->last = b->last_short = b->last_press = b->rearmed = -INFINITY;
     b->guard = guard;
     b->out.fit = NAN;
 }
@@ -473,6 +495,22 @@ int wb_set_model(wb_button *b, const struct wb_model *m)
     for (unsigned i = 0; i < WB_TERMS; ++i)
         if (!isfinite(m->weight[i]) || fabs(m->weight[i]) > 32) return -1;
     b->model = *m;
+    return 0;
+}
+
+int wb_set_review(wb_button *b, struct wb_review *r)
+{
+    if (!b || !b->model.examples || b->used || b->phase != LEARNING) return -1;
+    if (r) {
+        double sum = 0;
+        for (int i = 0; i < 3; ++i) {
+            if (!isfinite(r->weight[i]) || r->weight[i] < 0 || r->weight[i] > 1) return -1;
+            sum += r->weight[i];
+        }
+        if (!isfinite(r->cutoff) || r->cutoff < 0 || r->cutoff > 512 ||
+            (!sum && r->cutoff)) return -1;
+    }
+    b->review = r;
     return 0;
 }
 
@@ -558,6 +596,7 @@ static enum wb_event release(wb_button *b, double prior)
     shift_history(b,shift);
     o->reference = old + shift;
     b->phase = ARMED;
+    b->rearmed = b->last;
     return WB_REARMED;
 }
 
@@ -698,6 +737,27 @@ static enum wb_event pending(wb_button *b)
         b->guard = b->last + (shallow || !ai(b) ? 2*EDGE : 0);
         if (ai(b)) b->activity += 1;
         return shallow ? WB_SHALLOW : WB_FADE;
+    }
+    if (b->review) {
+        /* Remove timing jitter from the difference between two
+         * half-tick medians. All three inputs use local noise units. */
+        double *x = b->review->last;
+        x[0] = .5*round(2*o->peak_speed*EDGE)/b->noise;
+        x[1] = max2(0,shape.gap);
+        x[2] = max2(0,shape.supported);
+        /* Count rejected movement in hold equivalents. Leave room for
+         * one approach. During repeated fades, reduce the evidence by
+         * up to half. Confirmed covers add nothing to this history.
+         * Save these same inputs for the next local fit. */
+        double activity = max2(1,min2(2,b->activity));
+        if (activity > 1)
+            for (int i = 0; i < 3; ++i) x[i] /= activity;
+        if (wb_review_margin(b->review,x) < 0) {
+            b->phase = ARMED;
+            b->guard = b->last + 2*EDGE;
+            b->activity += 1;
+            return WB_FILTERED;
+        }
     }
     /* Drop the approach from the room estimate too. Keep enough history
      * to accept the next press when the guard ends. */

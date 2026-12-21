@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "wifi_linux.h"
 #include "wifi_model.h"
+#include "wifi_review.h"
 #include "wifi_replay.h"
 
 #include <errno.h>
@@ -23,7 +24,8 @@ static int usage(int help)
 {
     fprintf(help ? stdout : stderr,
         "Usage: wifi-button [--mode classic|ai | --train] [--model FILE]\n"
-        "                   [--sensitivity 0.5..2] [--seconds N] [interface | --replay]\n"
+        "                   [--sensitivity 0.5..2] [--seconds N] [--review FILE] [interface | --replay]\n"
+        "Optional --review adds a labelled veto in AI mode only.\n"
         "No arguments in a terminal opens the chooser. Default: Classic, 1x, wlan0.\n"
         "Classic needs no recording. AI uses your local wifi-button.model.\n"
         "Train hands-off, walk past, then press Enter. Repeat to add more data.\n"
@@ -42,6 +44,7 @@ static int emit(enum wb_event event)
         if (puts("press") < 0 || fflush(stdout)) return -1;
         break;
     case WB_READY: fputs("Ready\n", stderr); break;
+    case WB_FILTERED: fputs("Filtered by labelled examples\n", stderr); break;
     case WB_RESET: fputs("Link changed or interrupted. Relearning.\n", stderr); break;
     case WB_RETUNED: fputs("Wi-Fi channel changed. Keeping calibration.\n", stderr); break;
     default: break;
@@ -237,15 +240,18 @@ int main(int argc, char **argv)
         {"sensitivity", required_argument, NULL, 's'},
         {"mode", required_argument, NULL, 'm'}, {"model", required_argument, NULL, 'p'},
         {"train", no_argument, NULL, 't'}, {"seconds", required_argument, NULL, 'd'},
+        {"review", required_argument, NULL, 'v'},
         {NULL, 0, NULL, 0}
     };
     int from_file = 0, option, explicit_mode = 0;
     const int interactive = isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
     enum mode mode = CLASSIC;
-    const char *path = NULL;
+    const char *path = NULL, *review_path = NULL;
+    struct wb_review review = {0};
     double sensitivity = 1, seconds = 0;
-    while ((option = getopt_long(argc, argv, "hrs:m:p:td:", opts, NULL)) != -1) {
+    while ((option = getopt_long(argc, argv, "hrs:m:p:td:v:", opts, NULL)) != -1) {
         if (option == 'r') from_file = 1;
+        else if (option == 'v') review_path = optarg;
         else if (option == 's' || option == 'd') {
             char *end;
             double n = strtod(optarg, &end);
@@ -264,7 +270,12 @@ int main(int argc, char **argv)
     if (argc == 1 && interactive && choose(&mode, &sensitivity)) return EXIT_FAILURE;
     if (argc - optind > 1 - from_file || !wb_required(sensitivity) ||
         (seconds && (mode != TRAIN || from_file)) ||
+        (review_path && (mode != AI || !*review_path)) ||
         (path && (mode == CLASSIC || !*path))) return usage(0);
+    if (review_path && wb_review_load(review_path,&review)) {
+        perror(review_path);
+        return EXIT_FAILURE;
+    }
     if (!path) path = "wifi-button.model";
     const char *name = optind < argc ? argv[optind] : "wlan0";
 
@@ -306,10 +317,12 @@ int main(int argc, char **argv)
     }
     b = wb_create(WB_HZ);
     if (!b || wb_set_sensitivity(b, sensitivity) ||
-        (mode == AI && wb_set_model(b, &model))) {
+        (mode == AI && wb_set_model(b, &model)) ||
+        (review_path && wb_set_review(b,&review))) {
         fputs("Cannot configure the selected detector.\n", stderr);
         goto done;
     }
+    if (review_path) fprintf(stderr,"Labelled filter active from %s.\n",review_path);
     if (mode == AI)
         fprintf(stderr, "AI at %.2gx, %" PRIu64 " local examples from %s.\n",
                 sensitivity, model.examples, path);

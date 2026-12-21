@@ -28,6 +28,15 @@ int wb_radio_retuned(const wb_radio *radio);
  * after max_samples ticks. Do not mix with manual reads on the same link. */
 enum wb_event wb_wait(wb_button *button, wb_radio *radio, unsigned max_samples);
 
+/* Calibration tools can observe the exact sample consumed by the detector.
+ * The timestamp is monotonic, or zero when interrupted before a reading.
+ * The link identifier remains private to wb_radio. */
+struct wb_sample {
+    double at;
+    int dbm, changed, error, channel, checked, retuned;
+};
+enum wb_event wb_wait_sample(wb_button *button, wb_radio *radio, struct wb_sample *sample);
+
 #ifdef __cplusplus
 }
 #endif

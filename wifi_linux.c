@@ -141,7 +141,8 @@ static void advance(struct timespec *t)
     }
 }
 
-enum wb_event wb_wait(wb_button *b, wb_radio *r, unsigned max_samples)
+static enum wb_event wait_for(wb_button *b, wb_radio *r, unsigned max_samples,
+                              struct wb_sample *sample)
 {
     while (max_samples--) {
         if (r->next.tv_sec || r->next.tv_nsec) {
@@ -154,6 +155,7 @@ enum wb_event wb_wait(wb_button *b, wb_radio *r, unsigned max_samples)
             r->until_check = 0;
         int changed;
         int dbm = wb_radio_read(r, &changed);
+        int error = dbm ? 0 : errno;
         struct timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);
         advance(&r->next);
@@ -162,11 +164,13 @@ enum wb_event wb_wait(wb_button *b, wb_radio *r, unsigned max_samples)
             r->next = now;
             advance(&r->next);
         }
+        double t = now.tv_sec + now.tv_nsec * 1e-9;
+        if (sample)
+            *sample = (struct wb_sample){t,dbm,changed,error,r->channel,r->checked,r->retuned};
         if (changed) {
             wb_reset(b);
             return WB_RESET;
         }
-        double t = now.tv_sec + now.tv_nsec * 1e-9;
         enum wb_event e = r->retuned ? wb_retune(b,t,dbm) : wb_feed(b,t,dbm);
         if (e != WB_NONE) {
             r->pending = e == WB_BEGIN;
@@ -176,4 +180,15 @@ enum wb_event wb_wait(wb_button *b, wb_radio *r, unsigned max_samples)
         }
     }
     return WB_NONE;
+}
+
+enum wb_event wb_wait(wb_button *b, wb_radio *r, unsigned max_samples)
+{
+    return wait_for(b,r,max_samples,NULL);
+}
+
+enum wb_event wb_wait_sample(wb_button *b, wb_radio *r, struct wb_sample *sample)
+{
+    if (sample) sample->at = 0;
+    return wait_for(b,r,1,sample);
 }

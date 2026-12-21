@@ -23,7 +23,7 @@ extern "C" {
 typedef struct wb_button wb_button;
 enum wb_event {
     WB_NONE, WB_READY, WB_BEGIN, WB_SHORT, WB_FADE, WB_SHALLOW,
-    WB_PRESS, WB_REARMED, WB_RESET, WB_RETUNED
+    WB_PRESS, WB_REARMED, WB_RESET, WB_RETUNED, WB_FILTERED
 };
 
 struct wb_info {
@@ -62,6 +62,20 @@ struct wb_training {
 unsigned wb_required(double sensitivity);
 int wb_set_model(wb_button *button, const struct wb_model *model);
 int wb_start_training(wb_button *button, struct wb_training *data);
+
+/* Optional veto after the AI and all the ordinary gesture checks pass.
+ * The caller owns this storage for the lifetime of the button. Zero
+ * weights collect features without suppressing a press. The last three
+ * values describe the most recent WB_PRESS or WB_FILTERED decision. */
+struct wb_review {
+    double weight[3], cutoff;
+    double last[3];
+};
+int wb_set_review(wb_button *button, struct wb_review *review);
+static inline double wb_review_margin(const struct wb_review *r, const double x[3])
+{
+    return r->weight[0]*x[0] + r->weight[1]*x[1] + r->weight[2]*x[2] - r->cutoff;
+}
 
 /* Supply an integer RSSI reading in dBm, or 0 on loss of association.
  * The only event that should operate an appliance is WB_PRESS.

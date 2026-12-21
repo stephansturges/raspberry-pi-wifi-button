@@ -22,6 +22,9 @@ You supply the action.
 * **Local AI** learns what movement around *your* Pi looks like so you can
   try a lighter touch. You collect hands-off examples. The Pi trains and
   runs a [seven-input ridge classifier](#what-kind-of-ai-is-it) in C. You can switch back at any time.
+* **[Optional local panel](#calibrate-from-your-phone)** shows the live signal
+  on another screen. Record the room, practice silent covers and teach a
+  second, tiny classifier which dips you meant.
 
 This is an experiment. A person walking past can look just like a hand.
 Very light or repeated covers can be missed. Use reversible actions and
@@ -50,6 +53,96 @@ The default mode is Classic and the default interface is `wlan0`.
 
 ```sh
 ./wifi-button --mode classic --sensitivity 1 wlan0
+```
+
+## Calibrate from your phone
+
+On the Linux device with the Wi-Fi antenna, use a regular account. Stop any
+other action listener on that interface first. The optional panel uses Python
+3.9 or newer, its standard library and the `ip` command. The reader and both
+trainers run locally in C. No package manager, account or browser build step
+is needed for the panel.
+
+```sh
+make panel
+python3 -IBS calibrate.py wlan0
+```
+
+Open the full temporary **Local** link printed in the terminal. If the
+`.local` name fails, try **Direct** on the same Wi-Fi. Opening the address
+without its key only checks reachability. **Connect a phone** shows the
+numeric link as a QR code when the device has `libqrencode.so.4`, plus copy
+buttons for both links. A second connected address confirms that the other
+screen got through. Guest networks sometimes isolate clients.
+
+1. **Live signal** shows the last 20 seconds. Leave the device clear while
+   it learns its surroundings. The slider changes one number from 0.5× to
+   2×. Choose **Apply sensitivity** when you want to save it.
+2. **Room noise** means fluctuations in Wi-Fi strength. There is no microphone.
+   Walk past and move around normally without covering the case. Pick a timer
+   or stop whenever you like. You can continue a draft across sessions.
+   Look for useful dips, since a quiet hour may provide none. At 1× you
+   need two, at 1.5× four, and at 2× eight. Apply the room model to enable
+   local AI. Discard the draft if someone deliberately covered the device.
+3. **Practice covers** is silent. Try a light, quick cover for two seconds,
+   lift and let the button rearm. **Review** shows one possible press at a
+   time. Choose **Cover**, **Accident** or **Unsure**. Use **All candidates**
+   to revisit an answer. Keep some examples for checking only.
+4. **Train & compare** uses the recorded labels on this device. Check both
+   the examples used to fit it and the ones you kept separate. The panel
+   refuses to apply a new filter that misses a checking example. Unknown
+   and unsure labels are ignored. You can restore the previous filter or
+   go back to room AI alone.
+
+Keep the terminal and a screen open. Recording stops after 30 seconds with
+no connected screen. Use the power icon to close the panel for everyone.
+It also exits after ten minutes without a connected screen. Now start
+the normal listener with the saved settings, from the same directory.
+
+```sh
+python3 -IBS calibrate.py --listen wlan0
+```
+
+This replaces Python with the native `wifi-button` process. Only accepted
+presses print `press`. Reopen the panel by stopping that process and
+running the first command again. The plain `./wifi-button` commands below
+continue to use their own explicit settings.
+
+**Privacy.** The panel binds to the selected interface's private IPv4
+address. It accepts local subnet clients with the temporary control link.
+HTTP is unencrypted. Use a trusted LAN and keep the link private. The
+panel never changes firewall or router settings. Training keeps compact
+statistics. Review keeps small signal traces and answers. The private
+`.button/` folder holds these files. You can choose a different private
+directory with `--data` on both commands. Keep it out of version control.
+
+### What do the labels teach it?
+
+The optional personal filter is a **linear classifier**. It compares the
+speed of the initial drop, how distinct the held signal is from the
+preceding signal and how much the signal continues to fall. All three are
+measured relative to local noise. To count as further settling, the extra
+drop has to persist in at least three of four 200 ms intervals around the
+middle of the hold. That keeps a brief trough from earning extra credit.
+When several dips have just failed the gesture checks, the filter asks
+for stronger evidence. It allows one hold's worth of movement as you
+approach, then discounts the three inputs by up to half. That discount
+fades as the link settles. Successful covers do not add to it.
+
+The C trainer searches 153 nonnegative weight combinations for the
+widest gap between intended and accidental
+presses. It saves three weights and a cutoff. It needs at least two of
+each label and declines to fit overlapping examples.
+
+The filter can veto a candidate after the room detector accepts it. A
+gesture that never reached that stage cannot be recovered by labelling.
+The comparison only covers the saved candidates. Set aside examples from
+another time of day to see whether it generalizes. For a direct CLI call
+with a learned profile, use the same sensitivity you selected in the panel.
+
+```sh
+./wifi-button --mode ai --model .button/wifi-button.model \
+  --review .button/wifi-button.review --sensitivity 2 wlan0
 ```
 
 ## Train on your room

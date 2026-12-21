@@ -2,14 +2,23 @@ CC ?= cc
 CFLAGS ?= -O2
 WARN = -std=c11 -Wall -Wextra -Wpedantic
 LDLIBS += -lm
-SRC = wifi_button.c wifi_linux.c wifi_model.c
-HEADERS = wifi_button.h wifi_linux.h wifi_model.h
+SRC = wifi_button.c wifi_linux.c wifi_model.c wifi_review.c
+HEADERS = wifi_button.h wifi_linux.h wifi_model.h wifi_review.h
 
-.PHONY: all clean
+.PHONY: all clean panel
 all: wifi-button libwifi_button.so
+
+# Local calibration is optional. The ordinary listener has no web runtime.
+panel: wifi-button wifi-review-fit panel-reader
+
+panel-reader: panel_reader.c $(SRC) $(HEADERS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(LDFLAGS) -o $@ panel_reader.c $(SRC) $(LDLIBS)
 
 wifi-button: main.c wifi_replay.h $(SRC) $(HEADERS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(LDFLAGS) -o $@ main.c $(SRC) $(LDLIBS)
+
+wifi-review-fit: review_fit.c wifi_review.c wifi_review.h wifi_button.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(LDFLAGS) -o $@ review_fit.c wifi_review.c $(LDLIBS)
 
 # Optional faster reader. Keep the standard executable and shared library intact.
 wifi-button-40: main.c wifi_replay.h $(SRC) $(HEADERS)
@@ -31,7 +40,7 @@ motion-check: motion_check.c wifi_replay.h wifi_motion.h wifi_button.c wifi_butt
 	$(CC) $(CPPFLAGS) -DWB_MOTION_LAB $(CFLAGS) $(WARN) $(LDFLAGS) -o $@ motion_check.c wifi_button.c wifi_model.c $(LDLIBS)
 
 clean:
-	rm -f record-room motion-check wifi-button wifi-button-40 libwifi_button.so libwifi_button.dylib
+	rm -f record-room motion-check wifi-button wifi-button-40 wifi-review-fit panel-reader libwifi_button.so libwifi_button.dylib
 
 # Optional website only. The Pi program has no dependency on Zig or WebAssembly.
 .PHONY: demo

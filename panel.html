@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f6f6ef">
+  <title>Wi-Fi Button · Calibration</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/panel.css">
+  <script defer src="/panel.js"></script>
+</head>
+<body>
+<svg hidden xmlns="http://www.w3.org/2000/svg"><defs>
+  <symbol id="logo" viewBox="0 0 42 42">
+    <rect width="42" height="42" rx="13" fill="#192c27"/>
+    <g fill="none" stroke="#d6fa83" stroke-width="3.3" stroke-linecap="round">
+      <path d="M10 15Q21 5 32 15M14.4 20.2Q21 14.2 27.6 20.2"/>
+      <circle cx="21" cy="27.3" r="3.8"/>
+    </g>
+  </symbol>
+  <symbol id="qrIcon" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h2v2h-2zM20 14v4h-3v3h-3M21 21h-.01"/></symbol>
+  <symbol id="exitIcon" viewBox="0 0 24 24"><path d="M5.2 6.7a9 9 0 1 0 13.6 0M12 2v10"/></symbol>
+  <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4.5 18 2.8-9H22"/></symbol>
+  <symbol id="stack" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5ZM3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
+  <symbol id="backIcon" viewBox="0 0 24 24"><path d="M14 6 8 12l6 6"/></symbol>
+  <symbol id="tiny" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.5 5.5l13 13M18.5 5.5l-13 13"/></symbol>
+  <symbol id="closeIcon" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</defs></svg>
+<header><div class="wrap line">
+  <div class="brand"><svg><use href="#logo"/></svg>Wi-Fi Button</div>
+  <span id="host" class="host">Calibrating</span>
+  <div class="push line">
+    <button id="share" class="outline" aria-label="Connect a phone"><svg><use href="#qrIcon"/></svg><span>Connect a phone</span></button>
+    <button id="quit" class="icon" title="End session" aria-label="End session"><svg><use href="#exitIcon"/></svg></button>
+  </div>
+</div></header>
+<main class="wrap">
+  <div id="welcome" class="empty">
+    <h1 id="welcomeTitle">Connecting…</h1>
+    <p id="welcomeText">Looking for the button on your network.</p>
+    <noscript>Enable JavaScript to see the live readings.</noscript>
+  </div>
+  <div id="workspace" hidden>
+    <div class="toolbar line">
+      <nav class="line" aria-label="Calibration">
+        <button id="liveTab" aria-pressed="true"><svg><use href="#pulse"/></svg>Live signal</button>
+        <button id="reviewTab" aria-pressed="false"><svg><use href="#stack"/></svg>Review<span class="count" id="todo" hidden></span></button>
+      </nav>
+      <span class="push status" id="status"><i></i><span id="statusText"></span></span>
+    </div>
+    <div id="message" role="status" hidden></div>
+
+    <section id="live" aria-label="Live signal and recording">
+      <div class="grid">
+        <div class="scope">
+          <div class="line"><span class="eyebrow">Wi-Fi strength</span><span class="push hz">20 Hz</span></div>
+          <div class="signal"><span id="db">—</span> <small>dBm</small></div>
+          <canvas id="graph" role="img" aria-label="Last 20 seconds of Wi-Fi strength"></canvas>
+          <div class="axis"><span>20s ago</span><span>15s</span><span>10s</span><span>5s</span><span>Now</span></div>
+        </div>
+        <article class="card tune">
+          <div class="line"><h2>Sensitivity</h2><span class="push pill" id="model"></span></div>
+          <div class="gain"><output id="gainValue" for="gain">—</output><span>×</span></div>
+          <input id="gain" aria-label="Button sensitivity" type="range" min="0.5" max="2" step="0.1" value="1">
+          <div class="ends"><span>Fewer triggers</span><span>Lighter touch</span></div>
+          <p id="hint"></p>
+          <button class="primary wide" id="saveGain">Apply sensitivity</button>
+        </article>
+      </div>
+      <article class="card record">
+        <div class="line split"><h2 id="recordTitle">Record a session</h2>
+          <label class="picker" id="durationRow"><span>Duration</span>
+            <select id="duration" aria-label="Recording duration">
+              <option value="0">Until I stop</option><option value="60">1 minute</option>
+              <option value="300">5 minutes</option><option value="900">15 minutes</option><option value="3600">1 hour</option>
+            </select>
+          </label>
+        </div>
+        <div id="choices" class="choices">
+          <button id="room" class="choice" aria-pressed="true">
+            <svg class="art" viewBox="0 0 62 62" aria-hidden="true">
+              <rect x="1" y="1" width="60" height="60" rx="18" fill="#e1f3b4" stroke="none"/>
+              <g><path d="M13 44v-7q0-5 5-5v-6a4 4 0 0 1 4-4h18a4 4 0 0 1 4 4v6q5 0 5 5v7z" fill="#faffed"/>
+              <path d="M18 32q4 0 4 6h18q0-6 4-6M31 22v15M17 44v4m28-4v4M23 14q8-6 16 0M27 17q4-3 8 0"/></g>
+            </svg>
+            <span><strong>Room noise</strong><small>Walk around and leave the button uncovered. Help it ignore everyday movement.</small></span><i></i>
+          </button>
+          <button id="practice" class="choice" aria-pressed="false">
+            <svg class="art" viewBox="0 0 62 62" aria-hidden="true">
+              <rect x="1" y="1" width="60" height="60" rx="18" fill="#ffe2c9" stroke="none"/>
+              <g><path d="M20 24a9 9 0 1 1 13 0M16 15l-4-1m6-4-3-3m21 3 3-3m-1 8 4-1"/>
+              <path d="M23 34V18a3.5 3.5 0 0 1 7 0v9q4-4 7 1 4-3 6 2 6-1 6 6 0 9-6 15H27L14 37q-3-4 1-6 3-1 8 3Z" fill="#fffaf4"/>
+              <path d="M30 27v5m7-4v6m6-4v6"/></g>
+            </svg>
+            <span><strong>Practice covers</strong><small>Hold for two seconds, then lift. Label each candidate as a cover or an accident.</small></span><i></i>
+          </button>
+        </div>
+        <div id="recording" hidden>
+          <div class="metrics">
+            <div><b id="timer"></b><small>Elapsed</small></div>
+            <div><b id="samples"></b><small>Readings</small></div>
+            <div><b id="hits"></b><small>Candidates</small></div>
+            <div><b id="gaps"></b><small>Link changes or gaps</small></div>
+          </div>
+          <p id="recordTip" role="status"></p>
+        </div>
+        <div class="line foot"><span id="detail"></span><button class="primary push" id="record"><i></i><span id="recordButton">Start recording</span></button></div>
+      </article>
+      <article id="draft" class="card" hidden>
+        <h2>Room recording</h2>
+        <p id="result"></p>
+        <div class="line actions"><button class="primary" id="useRoom">Apply room model</button><button class="outline" id="discard">Discard draft</button></div>
+      </article>
+    </section>
+
+    <section id="reviews" hidden aria-label="Review candidates">
+      <div class="grid reviewGrid">
+        <article class="card candidate">
+          <div class="line"><h2>Was that you?</h2><button id="showAll" class="text push">All candidates</button></div>
+          <div class="empty" id="noRows" hidden><h3>All caught up</h3><p>New candidates will appear here. Try a practice session for a few silent covers.</p><button id="try" class="outline">Go to live signal</button></div>
+          <div id="one" hidden>
+            <div class="line where"><button id="back" class="icon" aria-label="Previous candidate"><svg><use href="#backIcon"/></svg></button><span id="position"></span><button id="next" class="icon" aria-label="Next candidate"><svg class="reverse"><use href="#backIcon"/></svg></button></div>
+            <div class="mini"><canvas id="clip" role="img" aria-label="Candidate signal before and during the dip"></canvas>
+              <div id="noChart" hidden>Only measurements survive for this older example.</div>
+              <div id="clipAxis" class="axis"><span>2s before</span><span>Dip begins</span><span>2s after</span></div></div>
+            <p id="action"></p>
+            <fieldset id="answers"><legend>Set the label for this candidate</legend>
+              <button data-answer="1">Cover</button><button data-answer="0">Accident</button><button data-answer="null">Unsure</button>
+            </fieldset>
+            <label class="check"><input type="checkbox" id="reserve"> Save for checking only. Exclude from training.</label>
+            <small id="saveHelp">Choose an answer to save and advance. Unsure examples stay out of training.</small>
+          </div>
+        </article>
+        <article class="card personal">
+          <div class="line"><h2>Personal filter</h2><span id="personal" class="pill push"></span></div>
+          <p>A second check learns from the shape of your covers. It can block accidental presses that pass the room model.</p>
+          <dl><div><dt>For training</dt><dd id="trainCount"></dd></div><div><dt>For checking</dt><dd id="checkCount"></dd></div><div><dt>Unreviewed</dt><dd id="unknown"></dd></div></dl>
+          <button id="fit" class="primary wide">Train &amp; compare</button>
+          <small>Use at least two covers and two accidents. You decide whether to apply the result.</small>
+          <button id="unlabel" class="text">Use room model only</button>
+          <button id="undoLabel" class="text">Restore previous filter</button>
+        </article>
+      </div>
+    </section>
+    <footer><span id="localInfo"></span><button id="restore" class="text" hidden>Undo last calibration</button></footer>
+  </div>
+</main>
+<dialog id="dialog" aria-labelledby="modalHeading">
+  <div class="line"><h2 id="modalHeading"></h2><button id="dismiss" class="icon push" aria-label="Close"><svg><use href="#closeIcon"/></svg></button></div>
+  <p id="explain"></p>
+  <div id="pairing" hidden>
+    <img id="qr" alt="Temporary control link for another device">
+    <div id="clients" class="pill"></div>
+    <div class="address"><span id="friendly"></span><button class="text" id="copyName">Copy link</button></div>
+    <div class="address"><span id="numeric"></span><button class="text" id="copyIp">Copy link</button></div>
+    <small>On the same Wi-Fi, try the numeric link if .local fails. Guest networks may keep devices apart. Anyone with this temporary link can change settings. Use a trusted network.</small>
+  </div>
+  <div id="comparison" hidden></div>
+  <div class="line actions" id="decide"><button class="primary" id="confirm">Apply</button><button class="outline" id="cancel">Cancel</button></div>
+</dialog>
+<div id="toast" role="alert" hidden></div>
+</body></html>
