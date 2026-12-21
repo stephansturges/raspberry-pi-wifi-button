@@ -19,6 +19,7 @@ PANEL = runpy.run_path(str(BASE / 'panel.py'))
 
 class LinuxButton:
     standalone = True
+    review_names = {'Practice · would trigger':'Practice · press detected'}
     name = socket.gethostname().split('.')[0]
     tick = .12
 
@@ -110,7 +111,7 @@ class LinuxButton:
                 self.new[str(round(epoch*1e6))]=dict(
                     name=time.strftime('%Y-%m-%d %H:%M:%S',time.localtime(epoch)),
                     epoch=epoch,drop=depth,chart=chart,x=x,label=None,reserve=False,
-                    action='Practice · would trigger' if event==6 else 'Practice · filtered')
+                    action='Practice · press detected' if event==6 else 'Practice · filtered')
             yield t,db,flags,self.phase,event
 
     def collect(self,bank):

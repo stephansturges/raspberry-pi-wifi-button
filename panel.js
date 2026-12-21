@@ -180,9 +180,9 @@ function choose(next){
   if(!state.rec){
     put('recordButton',mode==='room'&&(state.draft||state.room.samples)?'Continue recording':'Start recording');
     put('detail',mode==='room'&&state.draft?'Continue to add more examples, or use the draft below.':
-      state.standalone?'Calibration is silent. Only Wi-Fi strength is measured.':
-      mode==='practice'?'Station changes are on. Wait for “Station changes paused” before covering.':
-      'Music keeps playing. Station changes pause while recording.');
+      state.standalone?'Button presses appear here without triggering actions.':
+      mode==='practice'?'Button actions are active. Wait for “Button actions paused” before covering.':
+      'Recording pauses button actions. You can still see presses on the chart.');
   }
 }
 function background(){
@@ -195,7 +195,7 @@ function background(){
   const timer=$('duration');
   const span=timer.value==='0'?'until you stop':'for '+timer.selectedOptions[0].textContent;
   put('backgroundTip','Leave the button uncovered. '+
-    (standalone?'Record silently ':'Station changes pause ')+span+'.');
+    (standalone?'Record silently ':'Button actions pause ')+span+'.');
   $('resume').disabled=$('record').disabled;
   put('resumeLabel','Continue recording background');
 }
@@ -255,7 +255,7 @@ function render(s){
       'Move around as usual and leave the button uncovered.':
       ['Leave the button clear while it learns.','Ready. Cover for two seconds, then lift.',
        'Checking the dip. Lift after two seconds.','Lift your hand and wait for Ready.'][s.phase];
-    put('recordTip',(s.standalone?'':'Station changes paused. ')+prompt);
+    put('recordTip',(s.standalone?'':'Button actions paused. ')+prompt);
     put('detail','Keep this page open. Recording stops after 30 seconds without a connection.');
     put('recordButton','Stop recording');
   }else{
@@ -442,8 +442,10 @@ $('record').onclick=()=>state.rec?run(async()=>{
 $('gain').oninput=slider;
 $('saveGain').onclick=()=>act('gain',{gain:Number($('gain').value)});
 $('dismiss').onclick=$('cancel').onclick=()=>$('dialog').close();
-$('quit').onclick=()=>modal('End this session?','This closes the local server for everyone. Any active recording will stop and the button returns to normal.','End session',
-  ()=>run(async()=>{await request('close');end('Session closed','The button is back to normal. Open a new calibration session to make more changes.');}));
+$('quit').onclick=()=>modal('End this session?','This closes the local server for everyone and stops any active recording.','End session',
+  ()=>run(async()=>{await request('close');end('Session closed',state.standalone?
+    'Run python3 -IBS calibrate.py --listen with your saved settings to output button presses.':
+    'Button actions are active again. Open a new calibration session to make more changes.');}));
 async function copy(btn,host){
   const link='http://'+host+'/#'+key;
   try{

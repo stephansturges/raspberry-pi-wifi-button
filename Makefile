@@ -35,7 +35,7 @@ libwifi_button.dylib: wifi_button.c wifi_button.h wifi_model.c wifi_model.h
 record-room: record_room.c wifi_linux.c wifi_button.c $(HEADERS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(LDFLAGS) -o $@ record_room.c wifi_linux.c wifi_button.c $(LDLIBS)
 
-# Offline A/B replay only. No Linux radio reader or live actions.
+# Offline A/B replay only. No Linux Wi-Fi reader or live actions.
 motion-check: motion_check.c wifi_replay.h wifi_motion.h wifi_button.c wifi_button.h wifi_model.c wifi_model.h
 	$(CC) $(CPPFLAGS) -DWB_MOTION_LAB $(CFLAGS) $(WARN) $(LDFLAGS) -o $@ motion_check.c wifi_button.c wifi_model.c $(LDLIBS)
 

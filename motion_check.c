@@ -96,7 +96,7 @@ static uint64_t compare(const char *path, const struct wb_model model[METHODS],
         for (int j=0; j<METHODS; ++j) {
             if (control && wb_feed(plain[j],t,dbm)==WB_PRESS) ++out[j].controls;
             if (wb_feed(mixed[j],t,v)!=WB_PRESS) continue;
-            /* Allow for one radio starting up. Count a second trigger,
+            /* Simulate a 1.15-second action. Count a second trigger,
              * a late press or a trigger between covers as extra. */
             if (!hit[j] && age>=WB_HOLD-.1 && age<=h.land+h.hold+.25) hit[j]=1;
             else if (age>0 && age<WB_HOLD-.1) ++out[j].early;

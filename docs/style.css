@@ -40,7 +40,7 @@ img,svg { display:block }
 svg.defs { height:0; width:0; position:absolute }
 svg.icon { width:1.13em; height:1.13em; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none }
 .frame { width:min(86%,1240px); margin-inline:auto }
-header,footer,.brand,nav,.github,.primary,.actions,.listen,.radio,.link,.eyebrow,.term-head,.scale,.tuner label,#copy-command,.big,.chart-head { display:flex; align-items:center }
+header,footer,.brand,nav,.github,.primary,.actions,.listen,.counter,.link,.eyebrow,.term-head,.scale,.tuner label,#copy-command,.big,.chart-head { display:flex; align-items:center }
 header,footer { justify-content:space-between; height:100px }
 header { border-bottom:1px solid var(--rule) }
 .brand { font-size:26px; font-weight:770; line-height:1; letter-spacing:-.043em; gap:11px }
@@ -52,10 +52,10 @@ nav a:hover,footer a:not(.brand):hover,.link:hover,.listen:hover { color:var(--h
 .hero { display:grid; grid-template-columns:50% 50%; align-items:center; padding:clamp(32px,3.8vw,60px) 0 clamp(58px,6.6vw,102px) }
 .intro { position:relative; z-index:1; padding-block:22px; pointer-events:none }
 .intro>* { pointer-events:auto; width:fit-content }
-.eyebrow,.radio small { font:500 clamp(12px,.98vw,14px)/1.4 var(--mono); letter-spacing:.075em; text-transform:uppercase }
+.eyebrow,.counter small { font:500 clamp(12px,.98vw,14px)/1.4 var(--mono); letter-spacing:.075em; text-transform:uppercase }
 .eyebrow { gap:12px }
-.meter,.equalizer { display:flex; align-items:flex-end; gap:3px; height:20px; color:var(--hot) }
-.meter i,.equalizer i { background:currentColor; display:block; width:4px; height:100%; border-radius:4px }
+.meter { display:flex; align-items:flex-end; gap:3px; height:20px; color:var(--hot) }
+.meter i { background:currentColor; display:block; width:4px; height:100%; border-radius:4px }
 .meter i:first-child { height:30% }
 .meter i:nth-child(2) { height:53% }
 .meter i:nth-child(3) { height:77% }
@@ -83,18 +83,14 @@ h1 em,h2 em { font-weight:735; color:var(--hot) }
 .ripples { position:absolute; width:19%; left:18%; top:20.5%; transform:rotate(-18deg); fill:var(--hot); transition:opacity .18s, transform .25s }
 .ripples path,.sparks { stroke:var(--hot); fill:none; stroke-linecap:round; stroke-width:10 }
 .sparks { position:absolute; width:11%; top:35%; left:84%; stroke-width:6.5; transform:rotate(15deg); transition:opacity .18s }
-.radio { position:absolute; bottom:5%; right:6.6%; background:#fffefa; padding:11px 20px 11px 11px; gap:14px; border-radius:20px; border:1px solid #14121017; box-shadow:0 18px 34px -18px #30180040,0 2px 6px #30180009; white-space:nowrap; pointer-events:none; transition:transform .25s }
-.radio img { border-radius:11px }
-.radio small { display:block; font-size:11px; letter-spacing:.07em; color:var(--muted) }
-.radio strong { display:block; font-size:22px; line-height:1.1; font-weight:710; letter-spacing:-.02em; margin-top:3px }
-.equalizer { align-items:center; margin-left:16px; height:26px; gap:3px }
-.equalizer i { animation:pulse .92s ease-in-out infinite alternate }
-.equalizer i:first-child { height:45%; animation-delay:-.4s }
-.equalizer i:nth-child(2) { height:83%; animation-delay:-.82s }
-.equalizer i:nth-child(3) { height:65%; animation-delay:-.19s }
-.equalizer i:nth-child(4) { animation-delay:-1.6s }
-.equalizer i:nth-child(5) { height:50%; animation-delay:-.74s }
-@keyframes pulse { from { transform:scaleY(.5) } 60% { transform:scaleY(1.05) } to { transform:scaleY(.69) } }
+.counter { position:absolute; bottom:5%; right:6.6%; background:#fffefa; padding:11px 20px 11px 11px; gap:14px; border-radius:20px; border:1px solid #14121017; box-shadow:0 18px 34px -18px #30180040,0 2px 6px #30180009; white-space:nowrap; pointer-events:none; transition:transform .25s }
+.counter svg { border-radius:11px }
+.counter small { display:block; font-size:11px; letter-spacing:.07em; color:var(--muted) }
+.counter strong { display:block; font-size:22px; line-height:1.1; font-weight:710; letter-spacing:-.02em; margin-top:3px }
+.counter .meter { margin-left:12px; height:25px; align-items:center }
+.counter .meter i { transform:scaleY(.5); transition:transform .18s ease-out }
+.holding .counter .meter i { transform:scaleY(.2) }
+.ringing .counter .meter i { transform:scaleY(1.15) }
 .ding { font-size:70px; font-size:12cqw; font-weight:850; letter-spacing:-.06em; position:absolute; top:15%; left:13%; color:var(--hot); opacity:0; transform:translateY(12px) scale(.5) rotate(-17deg); transition:opacity .16s, transform .24s cubic-bezier(.15,1.5,.4,1); font-style:italic }
 .second { top:9%; left:52%; transform:scale(.5) rotate(11deg) }
 .duration { position:absolute; width:10%; top:21%; left:39%; opacity:0; fill:none; stroke-width:5; stroke:#f1d4d8; transform:rotate(-90deg) }
@@ -104,7 +100,7 @@ h1 em,h2 em { font-weight:735; color:var(--hot) }
 .holding .duration { opacity:1 }
 .ringing .ding:first-of-type,.again .second { opacity:1; transform:scale(1) rotate(-13deg) }
 .again .second { transform:scale(1) rotate(9deg) }
-.again .radio { transform:scale(1.07) rotate(-2.5deg) }
+.again .counter { transform:scale(1.07) rotate(-2.5deg) }
 .fallback { font-size:15px; position:absolute; top:99% }
 /* Two soft contact shadows beneath the case. */
 #touch::before,#touch::after { content:""; position:absolute; z-index:-1; pointer-events:none; left:12%; width:69%; top:53.5%; height:24%; background:#4e1f06; border-radius:17%; opacity:.17; transform:rotate(-17deg) skewX(9deg) }
@@ -194,10 +190,10 @@ footer .link { font-size:16px; border-bottom:0 }
   .lead { font-size:clamp(19px,2.16vw,23px); max-width:18.6em }
   .actions { font-size:16px }
   .primary { height:55px; padding:0 20px; gap:12px }
-  .radio { right:5%; bottom:0; padding:9px 15px 9px 9px; gap:12px; border-radius:17px }
-  .radio img { width:45px; height:45px }
-  .radio strong { font-size:20px }
-  .equalizer { margin-left:8px; height:22px }
+  .counter { right:5%; bottom:0; padding:9px 15px 9px 9px; gap:12px; border-radius:17px }
+  .counter svg { width:45px; height:45px }
+  .counter strong { font-size:20px }
+  .counter .meter { margin-left:8px; height:22px }
   .requirements { font-size:14px }
   .story,.stats,.finish,.install { grid-template-columns:43% 52% }
   .notes { gap:3.5% }
@@ -222,7 +218,7 @@ footer .link { font-size:16px; border-bottom:0 }
   .actions { margin-top:24px; justify-content:center; gap:23px }
   .requirements { margin-top:15px }
   .instrument { width:min(102%,535px); margin-left:3% }
-  .radio { right:8%; bottom:4% }
+  .counter { right:8%; bottom:4% }
   .story,.stats,.finish,.install { display:flex; flex-direction:column; align-items:stretch; gap:38px; padding-block:64px }
   .story p:not(.eyebrow,.fineprint),.install p:not(.eyebrow),.numbers p,.finish p { max-width:none }
   h2,.finish h2 { font-size:clamp(52px,10.2vw,76px) }
@@ -257,12 +253,12 @@ footer .link { font-size:16px; border-bottom:0 }
   .play-icon { width:34px; height:34px }
   .play-icon .icon { width:18px; height:18px }
   .listen { gap:8px }
-  .radio { padding:7px 12px 7px 7px; gap:9px; border-radius:15px; bottom:0 }
-  .radio img { height:37px; width:37px; border-radius:9px }
-  .radio strong { font-size:17px; margin-top:1px }
-  .radio small { font-size:9px }
-  .equalizer { gap:2px; margin-left:6px; height:20px }
-  .equalizer i { width:3px }
+  .counter { padding:7px 12px 7px 7px; gap:9px; border-radius:15px; bottom:0 }
+  .counter svg { height:37px; width:37px; border-radius:9px }
+  .counter strong { font-size:17px; margin-top:1px }
+  .counter small { font-size:9px }
+  .counter .meter { gap:2px; margin-left:6px; height:20px }
+  .counter .meter i { width:3px }
   .chart-head .eyebrow { letter-spacing:.03em; font-size:11px }
   #verdict { font-size:12px; padding:7px 10px }
   .cases { gap:0 }
@@ -323,7 +319,7 @@ footer .link { font-size:16px; border-bottom:0 }
 @media (max-width:500px) { .lab-box { padding:18px } .ribbon { gap:2px; height:78px } .lab .story .fineprint { font-size:14px } }
 @media (prefers-reduced-motion:reduce) { .scanning i { animation:none } }
 
-/* The radio's two-colour display compares the same hands-off recordings. */
+/* Compare both modes on the same hands-off recordings. */
 #results { color:#faf9f4; background:radial-gradient(ellipse at 12% 65%,#39243e,transparent 58%),#211c2c }
 .field { display:grid; grid-template-columns:45% 50%; justify-content:space-between; gap:5%; align-items:start; padding-block:clamp(64px,6.2vw,98px) }
 .field .eyebrow,.evidence td { color:#ffa1b8 }

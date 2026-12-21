@@ -562,14 +562,14 @@ static enum wb_event release(wb_button *b, double prior)
     /* Require a sustained lift relative to the covered level. If ambient
      * power moved, a fresh upward step can also release a held button.
      * Never release it just because the guard expired. */
-    /* The hand can keep descending after the chime. Remember the lowest
+    /* The hand can keep descending after a press. Remember the lowest
      * sustained covered level so a slower lift still supplies positive
      * evidence even when the signal settles below the old baseline. */
     b->covered = min2(b->covered, raw_quant(recent,m,.75));
     double depth = o->reference - b->covered;
     double gain = max2(min2(b->noise,depth), depth/2 - TICK/2);
     double low = raw_quant(recent,m,.25);
-    /* A lift often happens while the player is still buffering. Remember
+    /* A lift can happen while an action is still running. Remember
      * it even if the room settles at a different level before guard expiry.
      * Still require a fresh edge AFTER the guard for the next press. */
     double recovered = min2(low,min2(prior,o->level));
@@ -619,7 +619,7 @@ static double depth_quant(const wb_button *b, unsigned i, unsigned n, double q)
 /* At higher sensitivity an approach can itself start the timer. If
  * the first test fails, allow one later edge its own full hold. Look
  * for acceleration over the preceding 800 ms in the buffered levels.
- * This is the same candidate, so the player keeps its original snapshot. */
+ * This is the same candidate, so the caller keeps its original snapshot. */
 static int second_edge(wb_button *b)
 {
     struct wb_info *o = &b->out;

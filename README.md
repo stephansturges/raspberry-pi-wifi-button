@@ -1,20 +1,21 @@
 # Raspberry Pi Wi-Fi Button
 
-[![Cover the Raspberry Pi to change the station. Train a tiny AI in your browser.](docs/assets/share-ai.jpg)](https://stephansturges.github.io/raspberry-pi-wifi-button/)
+[![Turn a two-second cover into a button press with your Pi’s Wi-Fi.](docs/assets/share-button.jpg)](https://stephansturges.github.io/raspberry-pi-wifi-button/)
 
 **What if the button was already in the box?** Cover the antenna end of
-your Raspberry Pi for two seconds. My internet radio goes *ding, ding* and
-changes station. Your Pi can run any local action you choose.
+your Raspberry Pi for two seconds. The listener prints one line, `press`.
+[Connect it to your app](#use-the-output) to start a timer, advance a slide
+or toggle a light.
 
-[Play the radio](https://stephansturges.github.io/raspberry-pi-wifi-button/) ·
+[Try a button press](https://stephansturges.github.io/raspberry-pi-wifi-button/) ·
 [Train a tiny AI in your browser](https://stephansturges.github.io/raspberry-pi-wifi-button/#ai) ·
 [See the recordings compared](https://stephansturges.github.io/raspberry-pi-wifi-button/#results) ·
 [See the Pi Zero 2 W benchmark](#benchmark)
 
 A hand can cause a sudden dip in the signal strength of your existing Wi-Fi
 connection. This C11 program listens for that dip. No GPIO wiring, extra
-sensors, firmware patches or cloud service. The command prints `press`.
-You supply the action.
+sensors, firmware patches or cloud service. You can also [embed the C
+library](#embed-it) and handle `WB_PRESS` directly.
 
 * **Classic** starts with a short automatic calibration. This is the original
   [rule-based detector](https://github.com/stephansturges/raspberry-pi-wifi-button/tree/d223e4a).
@@ -61,7 +62,8 @@ On the Linux device with the Wi-Fi antenna, use a regular account. Stop any
 other action listener on that interface first. The optional panel uses Python
 3.9 or newer, its standard library and the `ip` command. The reader and both
 trainers run locally in C. No package manager, account or browser build step
-is needed for the panel.
+is needed for the panel. The standalone panel previews button presses
+without running actions. Close it and run the listener to use your settings.
 
 ```sh
 make panel
@@ -98,7 +100,7 @@ screen got through. Guest networks sometimes isolate clients.
    clear for about 11 seconds as it recalibrates. **Undo last calibration**
    restores the previous profile and sensitivity. Discard a draft if
    someone deliberately covered the device.
-3. **Practice covers** is silent. Try a light, quick cover for two seconds,
+3. **Practice covers** records button decisions for review. Try a light, quick cover for two seconds,
    lift and let the button rearm. **Was that you?** shows up to ten of
    today's most recent candidates, newest first. The list resets at midnight
    on the device. **New only** shows unanswered cards within that same ten.
@@ -173,7 +175,7 @@ with a learned profile, use the same sensitivity you selected in the panel.
 ```
 
 In an interactive terminal, the first run guides you through training.
-Leave the Pi in its usual spot doing its usual work, such as streaming music.
+Leave the Pi in its usual spot with its normal workload and Wi-Fi traffic.
 
 1. Press Enter to start. **Leave the case uncovered.** Walk past, approach,
    stand close and move away. Let other people move around normally.
@@ -293,7 +295,7 @@ network identifiers stay out of the profile.
 ## Benchmark
 
 Measured before the channel guard on a Raspberry Pi Zero 2 W Rev 1.0, 64-bit Linux 6.12.47, GCC
-12.2, `-O2`, while streaming internet radio. The **whole listener** used
+12.2, `-O2`, with a background audio stream. The **whole listener** used
 **0.568% of one core** at 20 Hz and AI 2×. That includes asking the Wi-Fi
 driver for the signal. We didn't measure electrical power in watts.
 
@@ -316,7 +318,7 @@ dips and 261 mixed covers produced a byte-identical profile on both builds.
 The two command-line listeners then sampled the same live link concurrently
 for 90 seconds after readiness. Neither fired. The small differences in
 whole-process CPU and memory are within ordinary run-to-run variation.
-Reading the radio accounts for most of the work.
+Reading signal strength from the Wi-Fi driver accounts for most of the work.
 
 The original comparison across modes and rates below comes from the earlier [5c9b513 build](https://github.com/stephansturges/raspberry-pi-wifi-button/tree/5c9b513).
 
@@ -331,8 +333,8 @@ Four independent listeners sampled the same link concurrently for 90 s
 each after `Ready`. No presses occurred in the four measurement runs.
 The figures include Wi-Fi reads. CPU comes from each
 process’s Linux scheduler time, memory from `smaps_rollup`. Resident memory
-includes shared pages. Small differences between runs are normal. The radio,
-action handlers and benchmark script are separate. Electrical power in watts
+includes shared pages. Small differences between runs are normal. Other apps,
+action handlers and the benchmark script are separate. Electrical power in watts
 was not measured. More reads can return the same driver estimate.
 
 To reproduce, use Python 3.8+ for the optional measurement script. Train
@@ -409,14 +411,14 @@ make motion-check
 ```
 
 The last two arguments are an optional seed and sensitivity. The tool
-saves no profile, takes no actions and needs no access to a radio. It
+saves no profile, takes no actions and needs no Wi-Fi hardware. It
 runs the check file once untouched, then five times with different
 simulated covers. Both models see identical readings on each pass.
 
 A detection counts once per completed cover from 1.9 seconds after
 descent starts until 0.25 seconds after lift starts. Earlier triggers
 during descent or hold count as early. Other unwanted triggers count as
-extra. The simulation allows 1.15 seconds for playback startup before
+extra. The simulation allows 1.15 seconds for an action to finish before
 the five-second guard. In training the model sees the landing and hold.
 The full replay also tests lift and rearming.
 
@@ -444,13 +446,29 @@ The experimental trainer is excluded from the live listener.
 
 ## Use the output
 
-Only presses go to stdout. Status and training progress go to stderr.
+Each accepted cover produces exactly one `press` line on standard output.
+The listener flushes it immediately. Status and training progress go to
+standard error. Holding your hand in place produces no repeats, and lifting
+it produces no second line.
+
+Your app decides what a press means. For example, this shell loop keeps
+an on/off state and prints the new value after each press.
 
 ```sh
-./wifi-button --mode classic | while read -r event; do
-    printf '%s %s\n' "$(date +%T)" "$event"
+state=off
+./wifi-button --mode classic wlan0 | while IFS= read -r event; do
+    [ "$event" = press ] || continue
+    if [ "$state" = off ]; then state=on; else state=off; fi
+    printf '%s\n' "$state"
 done
 ```
+
+Replace `printf` with your own handler. To use the calibration panel’s
+saved settings, replace the command before the pipe with
+`python3 -IBS calibrate.py --listen wlan0`. In C, handle the
+[`WB_PRESS` event](#embed-it) in your own loop.
+
+### Wi-Fi requirements
 
 The Linux reader uses Wireless Extensions `SIOCGIWAP` and `SIOCGIWSTATS`.
 It needs a connected client link and a driver reporting valid dBm readings.
@@ -530,7 +548,7 @@ with a button at `WB_HZ`, `wb_radio_open`, `wb_wait` and `wb_radio_close`.
 
 [GitHub Pages](docs) runs the C filter and trainer on simulated signals.
 The chart draws simulated hands from the C generator. The interactive lab trains a fresh standard model inside the browser. The hand
-animation and double chime are local too. Use `make demo` with Zig 0.14.1
+animation, press counter and double chime run only in the demo. Use `make demo` with Zig 0.14.1
 to rebuild the WebAssembly asset, then serve `docs` over HTTP.
 
 ## License

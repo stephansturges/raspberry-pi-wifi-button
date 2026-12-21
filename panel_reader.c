@@ -1,4 +1,4 @@
-/* Optional silent calibration feed. No callbacks, commands or station control.
+/* Optional calibration feed. Reports readings and events without running actions.
  * Open just the current interface. Never send a network identifier. */
 #define _POSIX_C_SOURCE 200809L
 #include "wifi_linux.h"

@@ -225,7 +225,7 @@ def serve(device, interface, *, watch_stdin=False):
     pid=os.fork()
     if pid==0:
         one.close()
-        # The HTTP worker must not inherit the controller's lock, radio or files.
+        # The HTTP worker must not inherit the controller's lock, Wi-Fi interface or files.
         fd=two.fileno()
         os.closerange(3,fd)
         os.closerange(fd+1,1048576)
@@ -611,8 +611,11 @@ class Panel:
             index=max(0,min(index,len(ids)-1))
             key=ids[index]
             r=self.bank[key]
-            return dict(index=index,count=len(ids),key=key,
-                        card={k:r.get(k) for k in ('name','label','chart','reserve','drop','action','seen')},
+            card={k:r.get(k) for k in ('name','label','chart','reserve','drop','seen')}
+            # Adapters can relabel earlier outcomes without rewriting saved examples.
+            action=r.get('action')
+            card['action']=getattr(self.dev,'review_names',{}).get(action,action)
+            return dict(index=index,count=len(ids),key=key,card=card,
                         accepts=prediction(self.profile,r),revision=self.revision)
         if self.mode:
             raise ValueError('Finish recording first.')

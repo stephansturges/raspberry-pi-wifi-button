@@ -2,18 +2,16 @@
 
 const $ = id => document.getElementById(id);
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-const stations = ['Classical', 'Jazz', 'Holiday'];
 const instrument = $('instrument');
 const play = $('play');
 const touch = $('touch');
 const pose = $('pose');
-let station = 0;
+let presses = 0;
 let sound;
 let frames;
 let busy = false;
 
-// Only a deliberate tap can create an audio context. The two notes use the
-// frequencies and envelope of the radio cue, at a gentler playback level.
+// Only a deliberate tap can enable the demo's double ding.
 function enableAudio() {
   try {
     const Audio = window.AudioContext || window.webkitAudioContext;
@@ -55,12 +53,6 @@ function loadHand() {
   return frames;
 }
 
-function swapStation() {
-  station = (station+1) % stations.length;
-  $('station').textContent = stations[station];
-  $('album').src = 'assets/' + stations[station].toLowerCase() + '.svg';
-}
-
 function demo() {
   if (busy) return;
   busy = true;
@@ -70,7 +62,6 @@ function demo() {
   const ringAt = travel + 2000;
   let previous = 0;
   let rung = false;
-  let switched = false;
   let start;
   instrument.classList.add('moving');
   $('play-text').textContent = 'Covering…';
@@ -91,16 +82,14 @@ function demo() {
     if (holding) $('progress').style.strokeDashoffset = 100 - (t-travel)/20;
     if (t >= ringAt && !rung) {
       rung = true;
+      presses++;
+      $('press-count').textContent = presses === 1 ? '1 press' : presses + ' presses';
       if (!document.hidden && left > 0) bell();
       instrument.classList.add('ringing');
       $('play-text').textContent = 'Ding, ding!';
     }
     if (t >= ringAt + 255 && t < ringAt + 780) instrument.classList.add('again');
     if (t >= ringAt + 780) instrument.classList.remove('again','ringing');
-    if (t >= ringAt + 440 && !switched) {
-      switched = true;
-      swapStation();
-    }
     if (left > 0) {
       requestAnimationFrame(tick);
     } else {
